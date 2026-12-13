@@ -1,0 +1,16 @@
+# Secrets & Environment
+.env
+*.env
+
+# Python Virtual Environment & Cache
+venv/
+__pycache__/
+*.pyc
+
+# Node / React Build & Dependencies
+frontend/node_modules/
+frontend/dist/
+
+# OS Files
+.DS_Store
+Thumbs.db

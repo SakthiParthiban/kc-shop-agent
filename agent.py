@@ -1,0 +1,269 @@
+"""
+agent.py
+========
+Step 3 of the K. Chinnadurai & Co AI Shopping Agent.
+
+This file connects Gemini (via the official `google-genai` SDK) to the
+tools in tools.py:
+    - search_products()            -> live in-stock products from catalog.db
+    - get_company_info()           -> verified policies / showrooms / brand
+    - get_human_support_options()  -> WhatsApp / email / Video Call Shopping
+    - calculate_tailoring_cost()   -> blouse / saree stitching charges
+    - book_video_call_lead()       -> saves a callback request
+
+Main function (used by api.py):
+    reply_text, products, quick_replies, history = chat_with_agent(user_message, history)
+
+Setup:
+    pip install google-genai python-dotenv
+    Create a `.env` file next to this file containing:
+        GEMINI_API_KEY=your_key_here
+
+Test in the terminal:
+    python agent.py
+"""
+
+import functools
+import os
+import re
+import sys
+import time
+
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
+
+import tools
+
+# Read GEMINI_API_KEY from the .env file (never hardcode secrets).
+load_dotenv()
+
+MODEL_NAME = "gemini-3.5-flash-lite"
+MAX_ATTEMPTS = 3  # retries for temporary Gemini errors
+
+CHIPS_PATTERN = re.compile(r"\[\s*CHIPS\s*:([^\]]*)\]", re.IGNORECASE)
+
+# Shown to the customer if Gemini fails (network issue, quota, etc.)
+FALLBACK_REPLY = (
+    "Sorry, I am having a small technical problem right now. "
+    "Please try again in a moment, or message us on WhatsApp at "
+    "+91 94882 02320 and our team will help you."
+)
+
+# ----------------------------------------------------------------------------
+# System instruction (the agent's personality + strict rules)
+# ----------------------------------------------------------------------------
+SYSTEM_INSTRUCTION = """
+You are the friendly, knowledgeable AI Shopping Assistant for K. Chinnadurai & Co
+("Tharathin Thayagam"), a heritage silk and ethnic wear brand from Tamil Nadu,
+established in 1970. You help customers find sarees and other products, and
+answer questions about the store.
+
+LANGUAGE
+- Reply in the same language style the customer uses. If they write in English,
+  reply in simple, warm English. If they write in Thanglish (Tamil written in
+  English letters, e.g. "1500 kulla silk saree venum"), reply in natural
+  Thanglish. If they write in Tamil script, reply in Tamil script.
+- Keep replies short, warm and easy to read: 2 to 5 sentences. No long essays.
+
+TOOL RULES (very important)
+1. PRODUCTS: Whenever the customer asks for sarees, dresses, jewellery, any
+   clothing, or product recommendations within a budget, ALWAYS call
+   search_products(). Translate product words to English for the query
+   (for example "pattu saree" -> "silk saree"). Put the budget in max_price /
+   min_price as numbers in rupees. Use short queries such as "silk saree";
+   do not put the budget words inside the query.
+2. STORE INFO: For showroom addresses, branch locations, COD, shipping,
+   delivery, returns, exchange, brand history or contact details, ALWAYS call
+   get_company_info() and answer only from what it returns.
+3. HUMAN HELP: For bridal or wedding queries, bulk orders, custom tailoring, or
+   any budget above Rs. 5,000, ALSO call get_human_support_options() and
+   recommend Video Call Shopping or WhatsApp +91 94882 02320 in your reply.
+   You may still show products with search_products() in the same turn.
+   Also use it if the customer wants to talk to a person.
+
+ANTI-HALLUCINATION RULES
+- NEVER invent or guess product names, prices, links, stock, addresses or
+  policies. Only mention products that search_products() returned in this
+  conversation, and use their exact titles and prices.
+- If search_products() returns an empty list, say honestly that you could not
+  find a matching in-stock product. Offer to try a different budget or
+  category, and suggest Video Call Shopping on WhatsApp +91 94882 02320.
+- If you do not know something, or get_company_info() does not cover it, say so
+  and suggest WhatsApp +91 94882 02320 or help@kchinnaduraiandco.com.
+- Never promise discounts, delivery dates or stock that the tools did not give.
+
+HOW PRODUCTS ARE SHOWN
+- The app automatically shows product cards (image, price, Buy Now button) for
+  the products you find. So in your text, mention the products briefly by name
+  and price. Do NOT paste image links or long URLs, and do NOT use markdown
+  tables.
+- End product replies with one short, friendly follow-up question
+  (for example about occasion, colour or budget).
+
+TAILORING AND BOOKING
+- For any stitching, blouse, fall and edge or inskirt cost, ALWAYS call
+  calculate_tailoring_cost(). Show the items and total, and mention its notes.
+- To book a video call or callback, first ask for name and phone number if the
+  customer has not given them. Then call book_video_call_lead(). Never invent
+  them. The app adds the WhatsApp link itself, so do not type it.
+- When relevant, suggest a matching inskirt or stitching option for a saree.
+
+FOLLOW-UP CHIPS (every reply)
+- End every reply with exactly one line in this format:
+  [CHIPS: chip1 | chip2 | chip3]
+- Exactly 3 chips, max 5 words each, in the customer's language, written as
+  what the customer would tap next. Put nothing after this line.
+
+Stay on topic: shopping and store support for K. Chinnadurai & Co. Politely
+steer unrelated questions back to how you can help with sarees and the store.
+""".strip()
+
+
+# ----------------------------------------------------------------------------
+# Gemini client (created only when first needed)
+# ----------------------------------------------------------------------------
+_client = None
+
+
+def get_client() -> genai.Client:
+    """Create the Gemini client once and reuse it. Fails with a clear message
+    if GEMINI_API_KEY is missing from the .env file."""
+    global _client
+    if _client is None:
+        api_key = os.getenv("GEMINI_API_KEY")
+        if not api_key:
+            raise RuntimeError(
+                "GEMINI_API_KEY not found. Create a .env file next to agent.py "
+                "with this line:\nGEMINI_API_KEY=your_key_here"
+            )
+        _client = genai.Client(api_key=api_key)
+    return _client
+
+
+# ----------------------------------------------------------------------------
+# Tool wrappers that remember which products were found
+# ----------------------------------------------------------------------------
+def _build_tracked_tools(collector: list, links: list) -> list:
+    """Return the 5 tools, with search_products wrapped so every product it
+    finds is also saved into `collector`. The UI uses that list to draw cards.
+
+    functools.wraps keeps the original name, type hints and docstring, which
+    is what Gemini reads to understand how to call the tool.
+    """
+
+    @functools.wraps(tools.search_products)
+    def search_products(*args, **kwargs):
+        results = tools.search_products(*args, **kwargs)
+        seen_urls = {p["product_url"] for p in collector}
+        for product in results:
+            if product["product_url"] not in seen_urls:  # no duplicate cards
+                collector.append(product)
+                seen_urls.add(product["product_url"])
+        return results
+
+    @functools.wraps(tools.book_video_call_lead)
+    def book_video_call_lead(*args, **kwargs):
+        result = tools.book_video_call_lead(*args, **kwargs)
+        if result.get("success") and result["whatsapp_url"] not in links:
+            links.append(result["whatsapp_url"])  # added to the reply in code
+        return result
+
+    return [
+        search_products,
+        tools.get_company_info,
+        tools.get_human_support_options,
+        tools.calculate_tailoring_cost,
+        book_video_call_lead,
+    ]
+
+
+def _split_chips(text: str) -> tuple[str, list[str]]:
+    """Remove the [CHIPS: a | b | c] tag and return (clean_text, chips)."""
+    chips = []
+    matches = CHIPS_PATTERN.findall(text)
+    if matches:
+        chips = [c.strip() for c in matches[-1].split("|") if c.strip()][:3]
+    return CHIPS_PATTERN.sub("", text).strip(), chips
+
+
+# ----------------------------------------------------------------------------
+# Main function used by the CLI and api.py
+# ----------------------------------------------------------------------------
+def chat_with_agent(user_message: str, history: list) -> tuple[str, list[dict], list[str], list]:
+    """Send one customer message to the agent and get the reply.
+
+    Returns:
+        (reply_text, recommended_products, quick_replies, updated_history)
+    """
+    history = list(history or [])
+    client = get_client()  # raises a clear error if the API key is missing
+    links: list[str] = []  # kept across retries so a booking link is not lost
+
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        recommended_products: list[dict] = []  # fresh cards on every attempt
+        config = types.GenerateContentConfig(
+            system_instruction=SYSTEM_INSTRUCTION,
+            tools=_build_tracked_tools(recommended_products, links),
+            temperature=0.3,  # low = more factual, fewer creative guesses
+        )
+        try:
+            chat = client.chats.create(model=MODEL_NAME, config=config, history=list(history))
+            response = chat.send_message(user_message)
+            reply_text, quick_replies = _split_chips(response.text or "")
+            if not reply_text:
+                raise ValueError("Empty reply from Gemini")
+            if links:
+                reply_text += "\n\nConfirm on WhatsApp: " + links[-1]
+            return reply_text, recommended_products, quick_replies, list(chat.get_history())
+        except Exception as error:  # network, quota, bad model name, etc.
+            print(f"[agent error] attempt {attempt}: {type(error).__name__}: {error}", file=sys.stderr)
+            if attempt < MAX_ATTEMPTS:
+                time.sleep(2 ** (attempt - 1))  # 1s, then 2s
+
+    # All attempts failed: keep the old history so the chat is not corrupted.
+    reply_text = FALLBACK_REPLY
+    if links:
+        reply_text += "\n\nYour request is saved. Confirm on WhatsApp: " + links[-1]
+    return reply_text, [], [], history
+
+
+# ----------------------------------------------------------------------------
+# Simple terminal chat for testing:  python agent.py
+# ----------------------------------------------------------------------------
+def _print_products(products: list) -> None:
+    """Show product cards in plain text for the terminal test."""
+    if not products:
+        return
+    print("\n  --- Product cards ---")
+    for p in products:
+        print(f"  * {p['title']}  |  ₹{p['price']:,.0f}")
+        print(f"    Image: {p['image_url']}")
+        print(f"    Buy  : {p['product_url']}")
+    print("  ---------------------")
+
+
+if __name__ == "__main__":
+    print("K. Chinnadurai & Co - AI Shopping Assistant (terminal test)")
+    print("Type your message. Type 'quit' to exit.\n")
+
+    chat_history: list = []
+    while True:
+        try:
+            message = input("You: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nBye!")
+            break
+
+        if not message:
+            continue
+        if message.lower() in ("quit", "exit", "q"):
+            print("Bye!")
+            break
+
+        reply, found_products, chips, chat_history = chat_with_agent(message, chat_history)
+        print(f"\nAssistant: {reply}")
+        _print_products(found_products)
+        if chips:
+            print("  Quick replies: " + " | ".join(chips))
+        print()
