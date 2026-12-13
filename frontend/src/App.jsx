@@ -4,7 +4,7 @@ import {
   RotateCcw, ShieldCheck, Sparkle, Store, Tag, Truck, User, X,
 } from 'lucide-react'
 
-const API_URL = 'http://localhost:8000/api/chat'
+const API_URL = '/api/chat'
 
 const QUICK_LINKS = [
   { label: 'Browse Collections', icon: DressIcon, message: '1500 budget la silk saree kaattu' },
