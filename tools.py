@@ -166,6 +166,51 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0)
 
 
 # ----------------------------------------------------------------------------
+# Offers and collections
+# ----------------------------------------------------------------------------
+MAX_OFFERS = 8
+
+
+def get_offers() -> list[dict]:
+    """Get the current offers: in-stock products that are discounted on the website.
+
+    Use this whenever the customer asks about offers, deals, discounts or sale.
+    An empty list means there are no offers right now; say so honestly.
+
+    Returns:
+        A list of dictionaries with "title", "price" (offer price in ₹),
+        "compare_at_price" (original price), "image_url" and "product_url".
+    """
+    # Best discount in each category first, so the list is not all one saree type.
+    sql = """
+        SELECT title, price, compare_at_price, image_url, product_url FROM (
+            SELECT *, ROW_NUMBER() OVER (
+                PARTITION BY category ORDER BY 1.0 - price / compare_at_price DESC) AS rank
+            FROM products
+            WHERE available = 1 AND price > 0 AND compare_at_price > price
+        )
+        ORDER BY rank, 1.0 - price / compare_at_price DESC
+        LIMIT ?
+    """
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute(sql, (MAX_OFFERS,)).fetchall()
+    keys = ("title", "price", "compare_at_price", "image_url", "product_url")
+    return [dict(zip(keys, row)) for row in rows]
+
+
+def show_collections() -> list[dict]:
+    """Get the website's main collections (categories), each with its page link.
+
+    Use this when the customer wants to browse collections or categories, or
+    asks what kinds of products are sold, without naming a product or budget.
+
+    Returns:
+        A list of dictionaries with "title" and "url".
+    """
+    return kb.COLLECTIONS
+
+
+# ----------------------------------------------------------------------------
 # Tool 2: get_company_info
 # ----------------------------------------------------------------------------
 def get_company_info(topic: str) -> str:

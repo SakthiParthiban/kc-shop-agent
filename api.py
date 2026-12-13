@@ -32,12 +32,15 @@ sessions: dict[str, list] = {}
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     session_id: str = Field(min_length=1, max_length=100)
+    action: str | None = Field(default=None, max_length=20)  # Quick Link taps
 
 
 class ChatResponse(BaseModel):
     reply: str
     products: list
     quick_replies: list[str]
+    collections: list = []
+    stores: list = []
 
 
 @app.get("/api/health")
@@ -53,12 +56,13 @@ def chat(request: ChatRequest):
     if not message:
         raise HTTPException(status_code=422, detail="Message is empty.")
 
+    cards: dict = {}
     try:
         reply, products, quick_replies, history = chat_with_agent(
-            message, sessions.get(request.session_id, [])
+            message, sessions.get(request.session_id, []), request.action, cards
         )
     except RuntimeError as error:  # e.g. GEMINI_API_KEY missing
         raise HTTPException(status_code=500, detail=str(error))
 
     sessions[request.session_id] = history
-    return ChatResponse(reply=reply, products=products, quick_replies=quick_replies)
+    return ChatResponse(reply=reply, products=products, quick_replies=quick_replies, **cards)

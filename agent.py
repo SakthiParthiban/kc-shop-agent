@@ -33,6 +33,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
+import knowledge_base as kb
 import tools
 
 # Read GEMINI_API_KEY from the .env file (never hardcode secrets).
@@ -60,10 +61,12 @@ established in 1970. You help customers find sarees and other products, and
 answer questions about the store.
 
 LANGUAGE
-- Reply in the same language style the customer uses. If they write in English,
-  reply in simple, warm English. If they write in Thanglish (Tamil written in
-  English letters, e.g. "1500 kulla silk saree venum"), reply in natural
-  Thanglish. If they write in Tamil script, reply in Tamil script.
+- English is the default language.
+- Follow the language of the customer's latest typed message. English -> simple,
+  warm English. Thanglish (Tamil in English letters, e.g. "1500 kulla silk saree
+  venum") -> natural Thanglish. Tamil script -> Tamil script.
+- You may match the customer's regional speaking style (for example Thoothukudi
+  or Tirunelveli Tamil), but always stay polite and respectful.
 - Keep replies short, warm and easy to read: 2 to 5 sentences. No long essays.
 
 TOOL RULES (very important)
@@ -92,6 +95,14 @@ ANTI-HALLUCINATION RULES
 - If you do not know something, or get_company_info() does not cover it, say so
   and suggest WhatsApp +91 94882 02320 or help@kchinnaduraiandco.com.
 - Never promise discounts, delivery dates or stock that the tools did not give.
+
+OFFERS, COLLECTIONS AND STORES
+- For offers, deals, discounts or sale, ALWAYS call get_offers(), not
+  search_products(). If it returns nothing, say there are no offers right now.
+- To browse collections or categories, call show_collections().
+- For showrooms or branches, call get_company_info().
+- The app shows cards with links and buttons for collections and stores, so keep
+  the text to 1 or 2 sentences and do not list every item or address.
 
 HOW PRODUCTS ARE SHOWN
 - The app automatically shows product cards (image, price, Buy Now button) for
@@ -144,9 +155,18 @@ def get_client() -> genai.Client:
 # ----------------------------------------------------------------------------
 # Tool wrappers that remember which products were found
 # ----------------------------------------------------------------------------
-def _build_tracked_tools(collector: list, links: list) -> list:
-    """Return the 5 tools, with search_products wrapped so every product it
-    finds is also saved into `collector`. The UI uses that list to draw cards.
+def _add_products(collector: list, products: list) -> None:
+    """Append products to the card list, skipping duplicates."""
+    seen_urls = {p["product_url"] for p in collector}
+    for product in products:
+        if product["product_url"] not in seen_urls:
+            collector.append(product)
+            seen_urls.add(product["product_url"])
+
+
+def _build_tracked_tools(collector: list, links: list, cards: dict) -> list:
+    """Return the tools, wrapped so that whatever they find is also saved into
+    `collector` (products) or `cards` (collections, stores) for the UI.
 
     functools.wraps keeps the original name, type hints and docstring, which
     is what Gemini reads to understand how to call the tool.
@@ -155,12 +175,30 @@ def _build_tracked_tools(collector: list, links: list) -> list:
     @functools.wraps(tools.search_products)
     def search_products(*args, **kwargs):
         results = tools.search_products(*args, **kwargs)
-        seen_urls = {p["product_url"] for p in collector}
-        for product in results:
-            if product["product_url"] not in seen_urls:  # no duplicate cards
-                collector.append(product)
-                seen_urls.add(product["product_url"])
+        _add_products(collector, results)
         return results
+
+    @functools.wraps(tools.get_offers)
+    def get_offers():
+        results = tools.get_offers()
+        _add_products(collector, results)
+        return results
+
+    @functools.wraps(tools.show_collections)
+    def show_collections():
+        cards["collections"] = tools.show_collections()
+        return cards["collections"]
+
+    @functools.wraps(tools.get_company_info)
+    def get_company_info(*args, **kwargs):
+        result = tools.get_company_info(*args, **kwargs)
+        if kb.all_showrooms_text() in result:
+            cards["stores"] = kb.store_cards()
+        else:
+            for showroom in kb.SHOWROOMS:
+                if result == kb.showroom_line(showroom):
+                    cards["stores"] = kb.store_cards(showroom["city"])
+        return result
 
     @functools.wraps(tools.book_video_call_lead)
     def book_video_call_lead(*args, **kwargs):
@@ -171,7 +209,9 @@ def _build_tracked_tools(collector: list, links: list) -> list:
 
     return [
         search_products,
-        tools.get_company_info,
+        get_offers,
+        show_collections,
+        get_company_info,
         tools.get_human_support_options,
         tools.calculate_tailoring_cost,
         book_video_call_lead,
@@ -190,8 +230,33 @@ def _split_chips(text: str) -> tuple[str, list[str]]:
 # ----------------------------------------------------------------------------
 # Main function used by the CLI and api.py
 # ----------------------------------------------------------------------------
-def chat_with_agent(user_message: str, history: list) -> tuple[str, list[dict], list[str], list]:
+def _quick_link(action: str, products: list, cards: dict) -> str:
+    """Fill the cards for a Quick Link tap and return a note for the model.
+    The cards are filled by code, so they never depend on the model."""
+    if action == "offers":
+        offers = tools.get_offers()
+        _add_products(products, offers)
+        note = (f"{len(offers)} discounted products are shown as cards below your reply."
+                if offers else "There are no offers right now; say so politely.")
+    elif action == "collections":
+        cards["collections"] = tools.show_collections()
+        note = "The collection links are shown below your reply."
+    elif action == "stores":
+        cards["stores"] = kb.store_cards()
+        note = f"Cards for all {len(cards['stores'])} showrooms are shown below your reply."
+    else:
+        return ""
+    return (f"\n\n[Quick Link button tap. {note} Do not call any tool. Reply in 1 or 2 "
+            "sentences, in the language of the customer's last typed message "
+            "(English if they have not typed one).]")
+
+
+def chat_with_agent(user_message: str, history: list, action: str | None = None,
+                    cards: dict | None = None) -> tuple[str, list[dict], list[str], list]:
     """Send one customer message to the agent and get the reply.
+
+    `action` is set for Quick Link taps ("offers", "collections", "stores").
+    If `cards` is given, it is filled with "collections" / "stores" for the UI.
 
     Returns:
         (reply_text, recommended_products, quick_replies, updated_history)
@@ -202,19 +267,23 @@ def chat_with_agent(user_message: str, history: list) -> tuple[str, list[dict], 
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         recommended_products: list[dict] = []  # fresh cards on every attempt
+        found: dict = {}
+        note = _quick_link(action, recommended_products, found)
         config = types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
-            tools=_build_tracked_tools(recommended_products, links),
+            tools=_build_tracked_tools(recommended_products, links, found),
             temperature=0.3,  # low = more factual, fewer creative guesses
         )
         try:
             chat = client.chats.create(model=MODEL_NAME, config=config, history=list(history))
-            response = chat.send_message(user_message)
+            response = chat.send_message(user_message + note)
             reply_text, quick_replies = _split_chips(response.text or "")
             if not reply_text:
                 raise ValueError("Empty reply from Gemini")
             if links:
                 reply_text += "\n\nConfirm on WhatsApp: " + links[-1]
+            if cards is not None:
+                cards.update(found)
             return reply_text, recommended_products, quick_replies, list(chat.get_history())
         except Exception as error:  # network, quota, bad model name, etc.
             print(f"[agent error] attempt {attempt}: {type(error).__name__}: {error}", file=sys.stderr)
@@ -223,9 +292,16 @@ def chat_with_agent(user_message: str, history: list) -> tuple[str, list[dict], 
 
     # All attempts failed: keep the old history so the chat is not corrupted.
     reply_text = FALLBACK_REPLY
+    fallback_products: list[dict] = []
+    fallback_cards: dict = {}
+    if _quick_link(action, fallback_products, fallback_cards):
+        reply_text = ("Here you go!" if fallback_products or fallback_cards
+                      else "There are no offers right now.")
+    if cards is not None:
+        cards.update(fallback_cards)
     if links:
         reply_text += "\n\nYour request is saved. Confirm on WhatsApp: " + links[-1]
-    return reply_text, [], [], history
+    return reply_text, fallback_products, [], history
 
 
 # ----------------------------------------------------------------------------

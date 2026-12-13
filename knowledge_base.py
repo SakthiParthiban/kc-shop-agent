@@ -96,6 +96,69 @@ SHOWROOMS = [
 ]
 
 # ----------------------------------------------------------------------------
+# Store cards: photo, phone, directions and branch page (from /pages/our-stores)
+# ----------------------------------------------------------------------------
+SITE = "https://www.kchinnaduraiandco.com"
+_FILES = f"{SITE}/cdn/shop/files"
+
+# city -> (image file, phone, Google Maps link, branch page slug)
+_STORE_EXTRAS = {
+    "Eral": ("kc-erall.jpg?v=1774935490&width=600", "04630271254",
+             "aY592Ps1HU7UwYjx8", "eral"),
+    "Tiruchendur": ("DSC02226.jpg?v=1774936004&width=600", "04639242777",
+                    "bcszthsdTKhTYw447", "thiruchendur"),
+    "Thoothukudi": ("k-chinnadurai-and-co-toovipuram-thoothukudi-readymade-garment-retailers-3kFT9z2k40.avif?v=1774956490&width=600",
+                    "04612111111", "tsepVHA9uqwAitgi8", "thoothukudi"),
+    "Chennai": ("kc_chennai.jpg?v=1774934443&width=600", "04421111111",
+                "woH55uJdaRm7Y87i6", "chennai"),
+    "Tirunelveli": ("RKL_1940_JPG.jpg?v=1774956403&width=600", "04622111111",
+                    "VAyBUErqziqbGkco8", "tirunelveli"),
+    # Dindigul branch page link is not verified yet -> opens the Our Stores page.
+    "Dindigul": ("kc_dindigul.jpg?v=1796635886&width=600", "04512222222",
+                 "7ykGpExBaW4CKHCn8", None),
+}
+
+
+def store_cards(city: str = "") -> list:
+    """Card data for every showroom, or only for one city."""
+    cards = []
+    for showroom in SHOWROOMS:
+        name = showroom["city"]
+        if city and name != city:
+            continue
+        image, phone, maps_id, slug = _STORE_EXTRAS[name]
+        cards.append({
+            "city": name,
+            "opened": showroom["opened"],
+            "address": showroom["address"],
+            "image_url": f"{_FILES}/{image}",
+            "phone": phone,
+            "directions_url": f"https://maps.app.goo.gl/{maps_id}",
+            "page_url": f"{SITE}/pages/stores/{slug}" if slug else f"{SITE}/pages/our-stores",
+        })
+    return cards
+
+
+# ----------------------------------------------------------------------------
+# Main navbar collections on the website
+# ----------------------------------------------------------------------------
+COLLECTIONS = [
+    {"title": title, "url": f"{SITE}/collections/{handle}"}
+    for title, handle in (
+        ("Silk Sarees", "silk-sarees"),
+        ("Cotton Sarees", "cotton-sarees"),
+        ("Designer Sarees", "designer-sarees"),
+        ("Half Sarees", "half-saree"),
+        ("Pattu Pavadai", "pattu-pavadai-1"),
+        ("Women's Collections", "chudi-material"),
+        ("Christmas Collections", "christmas-collections"),
+        ("Kids", "kids-wear"),
+        ("Accessories", "jewellery-accessories"),
+    )
+]
+
+
+# ----------------------------------------------------------------------------
 # Rule used by the agent for high-value / bridal enquiries
 # ----------------------------------------------------------------------------
 HIGH_VALUE_THRESHOLD = 5000  # ₹. Above this, recommend Video Call / WhatsApp.
