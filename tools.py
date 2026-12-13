@@ -373,28 +373,33 @@ def book_video_call_lead(name: str, phone: str, interest: str) -> dict:
     now = datetime.now()
     recent = (now - timedelta(minutes=10)).isoformat(timespec="seconds")
 
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS leads ("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
-            "phone TEXT NOT NULL, interest TEXT, created_at TEXT NOT NULL)"
-        )
-        # Skip duplicates (e.g. the agent retrying the same request).
-        duplicate = conn.execute(
-            "SELECT 1 FROM leads WHERE phone = ? AND interest = ? AND created_at >= ?",
-            (digits, interest, recent),
-        ).fetchone()
-        if not duplicate:
+    saved = True
+    try:
+        with sqlite3.connect(DB_PATH) as conn:
             conn.execute(
-                "INSERT INTO leads (name, phone, interest, created_at) VALUES (?, ?, ?, ?)",
-                (name, digits, interest, now.isoformat(timespec="seconds")),
+                "CREATE TABLE IF NOT EXISTS leads ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+                "phone TEXT NOT NULL, interest TEXT, created_at TEXT NOT NULL)"
             )
+            # Skip duplicates (e.g. the agent retrying the same request).
+            duplicate = conn.execute(
+                "SELECT 1 FROM leads WHERE phone = ? AND interest = ? AND created_at >= ?",
+                (digits, interest, recent),
+            ).fetchone()
+            if not duplicate:
+                conn.execute(
+                    "INSERT INTO leads (name, phone, interest, created_at) VALUES (?, ?, ?, ?)",
+                    (name, digits, interest, now.isoformat(timespec="seconds")),
+                )
+    except sqlite3.Error:
+        saved = False  # read-only disk on Vercel: still give the WhatsApp link
 
     message = (f"Vanakkam! I am {name} ({digits}). "
                f"I would like to book Video Call Shopping for: {interest}")
     return {
         "success": True,
-        "confirmation": f"Thank you {name}, your video call request is saved.",
+        "confirmation": (f"Thank you {name}, your video call request is saved." if saved
+                         else f"Thank you {name}, please send the WhatsApp message to confirm."),
         "whatsapp_url": f"https://wa.me/919488202320?text={quote(message)}",
     }
 
