@@ -151,16 +151,16 @@ function StoreCard({ store }) {
 
 function QuickLinks({ onSelect, disabled }) {
   return (
-    <section className="ml-9 rounded-2xl border border-[#F4E1DA] bg-[#FAF3EE] p-2">
+    <section className="ml-0 sm:ml-9 rounded-2xl border border-[#F4E1DA] bg-[#FAF3EE] p-2">
       <h2 className="mb-2 flex items-center gap-2 px-1 font-serif text-sm font-bold text-[#8A0E3C]">
         <Sparkle className="size-3.5 fill-current" /> Quick Links
       </h2>
       <div className="grid grid-cols-2 gap-1.5">
         {QUICK_LINKS.map(({ label, icon: Icon, message, action }) => (
           <button key={label} type="button" disabled={disabled} onClick={() => onSelect(message, action)}
-            className="flex h-[34px] cursor-pointer items-center gap-1.5 rounded-[10px] border border-[#ECCFC9] bg-[#FFFAF8] pr-1 pl-2 text-left text-[#5C0A2A] transition hover:border-[#B8004C] hover:bg-white disabled:opacity-50">
+            className="flex min-h-[34px] min-w-0 cursor-pointer items-center gap-1.5 rounded-[10px] border border-[#ECCFC9] bg-[#FFFAF8] pr-1 pl-2 text-left text-[#5C0A2A] transition hover:border-[#B8004C] hover:bg-white disabled:opacity-50">
             <Icon className="size-4 shrink-0 text-[#A80046]" strokeWidth={2.2} />
-            <span className="flex-1 text-[10.5px] leading-tight font-medium tracking-tight whitespace-nowrap">{label}</span>
+            <span className="min-w-0 flex-1 text-[10.5px] leading-tight font-medium tracking-tight">{label}</span>
             <ChevronRight className="size-3.5 shrink-0 text-[#8A0E3C]" />
           </button>
         ))}
