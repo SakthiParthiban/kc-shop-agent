@@ -1,17 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowUpRight, CheckCheck, ChevronRight, Headset, MessageCircleMore, Minus, Paperclip,
-  RotateCcw, ShieldCheck, Sparkle, Store, Tag, Truck, User, X,
+  ArrowUpRight, CheckCheck, ChevronRight, Headset, ImagePlus, MessageCircleMore, Minus,
+  ShieldCheck, Sparkle, Store, Tag, Truck, User, X,
 } from 'lucide-react'
 
 const API_URL = import.meta.env.DEV ? 'http://localhost:8000/api/chat' : '/api/chat'
+
+// Phone photos are often 4-8 MB, so shrink before uploading.
+async function compressImage(file, maxSide = 1280) {
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('compress'))), 'image/jpeg', 0.85))
+}
 
 const QUICK_LINKS = [
   { label: 'Browse Collections', icon: DressIcon, message: 'Show me your collections', action: 'collections' },
   { label: 'Shipping Info', icon: Truck, message: 'What are the shipping and COD rules?' },
   { label: 'Offers & Deals', icon: Tag, message: 'Show me current offers and deals', action: 'offers' },
   { label: 'Video Call Shopping', icon: Headset, message: 'I want to book Video Call Shopping' },
-  { label: 'Returns & Refunds', icon: RotateCcw, message: 'What is the return and exchange policy?' },
+  { label: 'Search by Photo', icon: ImagePlus, action: 'photo' },
   { label: 'Our Showrooms', icon: Store, message: 'Show me your showrooms', action: 'stores' },
 ]
 
@@ -174,7 +189,12 @@ function Message({ message }) {
     return (
       <div className="flex justify-end gap-2">
         <div className="flex max-w-[75%] flex-col items-end">
-          <p className="rounded-2xl rounded-br-[4px] bg-[#B0004C] px-5 py-2 text-sm break-words whitespace-pre-wrap text-white">{message.text}</p>
+          {message.image && (
+            <img src={message.image} alt="Uploaded product" className="mb-1 max-h-44 rounded-2xl rounded-br-[4px] border-2 border-[#B0004C] object-contain" />
+          )}
+          {message.text && (
+            <p className="rounded-2xl rounded-br-[4px] bg-[#B0004C] px-5 py-2 text-sm break-words whitespace-pre-wrap text-white">{message.text}</p>
+          )}
           <span className="mt-1 flex items-center gap-1 text-[10px] text-[#6B4A57]">
             {message.time} <CheckCheck className="size-3.5 text-[#B0004C]" />
           </span>
@@ -218,6 +238,9 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const sessionId = useRef(newSessionId())
   const scrollRef = useRef(null)
+  const fileRef = useRef(null)
+  const [dragging, setDragging] = useState(false)
+  const [pending, setPending] = useState(null) // photo waiting for the Send button
 
   // Bring the newest user message to the top, so long replies are read from the start.
   useEffect(() => {
@@ -257,11 +280,94 @@ export default function App() {
     }
   }
 
+  // Upload button, paste and drag & drop only attach the photo. Nothing is sent yet.
+  function attachImage(file) {
+    if (!file) return
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      const text = 'Please share a JPG, PNG or WEBP photo.'
+      setMessages((all) => [...all, { id: newSessionId(), time: now(), role: 'bot', text }])
+      return
+    }
+    removePending()
+    setPending({ file, url: URL.createObjectURL(file) })
+  }
+
+  function removePending() {
+    if (pending) URL.revokeObjectURL(pending.url)
+    setPending(null)
+  }
+
+  // Runs only when the user presses Send (or Enter).
+  async function sendImage() {
+    if (!pending || loading) return
+    const { file, url } = pending
+    const text = input.trim() // the photo and the typed text go as one message
+    const session = sessionId.current
+    const add = (entry) => setMessages((all) => [...all, { id: newSessionId(), time: now(), ...entry }])
+    setPending(null)
+    setInput('')
+
+    add({ role: 'user', image: url, text })
+    setLoading(true)
+    try {
+      const form = new FormData()
+      form.append('file', await compressImage(file), 'upload.jpg')
+      form.append('session_id', session)
+      form.append('message', text)
+      const res = await fetch(`${API_URL}/image`, { method: 'POST', body: form })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      if (session !== sessionId.current) return // chat was closed meanwhile
+      add({
+        role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,
+        collections: data.collections, stores: data.stores,
+      })
+    } catch {
+      if (session !== sessionId.current) return
+      add({ role: 'bot', text: 'Sorry, I could not read that photo. Please try another one, or WhatsApp us on +91 94882 02320.' })
+    } finally {
+      if (session === sessionId.current) setLoading(false)
+    }
+  }
+
+  function handlePick(event) {
+    const file = event.target.files?.[0]
+    event.target.value = '' // allow picking the same photo again
+    attachImage(file)
+  }
+
+  function handlePaste(event) {
+    const file = event.clipboardData.files[0]
+    if (!file) return // normal text paste
+    event.preventDefault()
+    attachImage(file)
+  }
+
+  const hasFiles = (event) => event.dataTransfer.types.includes('Files')
+
+  function handleDragOver(event) {
+    if (!hasFiles(event)) return
+    event.preventDefault() // without this the browser opens the file
+    setDragging(true)
+  }
+
+  function handleDragLeave(event) {
+    if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false)
+  }
+
+  function handleDrop(event) {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    setDragging(false)
+    attachImage(event.dataTransfer.files[0])
+  }
+
   // Close = end the conversation. Minimize = hide and keep it.
   function closeChat() {
     sessionId.current = newSessionId()
     setMessages([welcome()])
     setInput('')
+    removePending()
     setLoading(false)
     setOpen(false)
   }
@@ -276,7 +382,15 @@ export default function App() {
 
       {open && (
         <section aria-label="Customer Support chat"
+          onPaste={handlePaste} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
           className="fixed right-3 bottom-[84px] flex h-[586px] max-h-[calc(100dvh-96px)] w-[400px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[22px] bg-[#FDF8F5] shadow-[0_10px_40px_rgba(120,0,50,0.18)] sm:right-[59px] sm:bottom-[79px]">
+          {dragging && (
+            <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-[#B8004C] bg-[#FDF8F5]/95 text-[#8A0E3C]">
+              <ImagePlus className="size-9" />
+              <p className="text-sm font-semibold">Drop your photo here</p>
+            </div>
+          )}
+
           <header className="relative flex h-[74px] shrink-0 items-center gap-2.5 overflow-hidden bg-gradient-to-br from-[#B8004C] to-[#780032] px-5 text-white">
             <TempleOverlay />
             <div className="relative grid size-[46px] shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#D5105F] to-[#A00040] shadow-md">
@@ -297,7 +411,8 @@ export default function App() {
 
           <div ref={scrollRef} aria-live="polite" className="relative flex-1 space-y-3 overflow-y-auto px-4 pt-5 pb-2 [scrollbar-width:thin]">
             <Message message={messages[0]} />
-            <QuickLinks onSelect={send} disabled={loading} />
+            <QuickLinks disabled={loading}
+              onSelect={(message, action) => (action === 'photo' ? fileRef.current?.click() : send(message, action))} />
             {messages.slice(1).map((m) => (
               <div key={m.id} data-last-user={m.id === lastUserId ? '' : undefined}>
                 <Message message={m} />
@@ -325,13 +440,26 @@ export default function App() {
             )}
           </div>
 
-          <form onSubmit={(e) => { e.preventDefault(); send(input) }}
+          {pending && (
+            <div className="mx-3 mb-2 flex shrink-0 items-center gap-3 rounded-2xl border border-[#E3B9B9] bg-white p-2">
+              <img src={pending.url} alt="Selected photo" className="size-14 rounded-lg object-cover" />
+              <p className="flex-1 text-xs text-[#5C3A48]">Photo attached. Add a message or just press send.</p>
+              <button type="button" aria-label="Remove photo" onClick={removePending} className="cursor-pointer text-[#8A0E3C]">
+                <X className="size-4" />
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={(e) => { e.preventDefault(); pending ? sendImage() : send(input) }}
             className="mx-3 flex h-[45px] shrink-0 items-center gap-3 rounded-full border border-[#E3B9B9] bg-[#FFFAF8] pr-1 pl-4 focus-within:border-[#B8004C]">
-            <button type="button" disabled title="Attachments are not supported yet" aria-label="Attach file" className="text-[#5C1A35]">
-              <Paperclip className="size-[18px]" />
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={handlePick} />
+            <button type="button" disabled={loading} onClick={() => fileRef.current?.click()}
+              title="Upload a product photo" aria-label="Upload a product photo"
+              className="cursor-pointer text-[#5C1A35] disabled:opacity-50">
+              <ImagePlus className="size-[19px]" />
             </button>
             <input value={input} onChange={(e) => setInput(e.target.value)} maxLength={1000}
-              placeholder="Type your message..." aria-label="Type your message"
+              placeholder={pending ? 'Ask about this photo (optional)' : 'Type or paste a photo...'} aria-label="Type your message"
               className="min-w-0 flex-1 bg-transparent text-sm text-[#1F0A12] outline-none placeholder:text-[#8F6B78]" />
             <button type="submit" aria-label="Send message" disabled={loading}
               className="grid size-[37px] shrink-0 cursor-pointer place-items-center rounded-full bg-[#E3005F] text-white hover:bg-[#B8004C] disabled:opacity-60">
