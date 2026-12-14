@@ -25,13 +25,14 @@ Test in the terminal:
 
 import functools
 import os
+import random
 import re
 import sys
 import time
 
 from dotenv import load_dotenv
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 import knowledge_base as kb
 import tools
@@ -39,16 +40,35 @@ import tools
 # Read GEMINI_API_KEY from the .env file (never hardcode secrets).
 load_dotenv()
 
-MODEL_NAME = "gemini-3.5-flash-lite"
-MAX_ATTEMPTS = 3  # retries for temporary Gemini errors
+MODEL_NAME = "gemini-3.5-flash-lite"  # primary model
+
+# If the primary model is overloaded (503) or rate limited (429), the next
+# model in this list is tried. Override on Vercel with the env variable
+# GEMINI_FALLBACK_MODELS="gemini-3.6-flash,another-model" (comma separated).
+# A wrong model id only returns 404 and is skipped, it never breaks the chat.
+FALLBACK_MODELS = [
+    m.strip()
+    for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.6-flash").split(",")
+    if m.strip()
+]
+MODELS = [MODEL_NAME] + [m for m in FALLBACK_MODELS if m != MODEL_NAME]
+
+MAX_ATTEMPTS = 3            # tries per model for temporary Gemini errors
+REQUEST_TIMEOUT_MS = 12000  # one Gemini HTTP call must finish in 12 sec
+TOTAL_BUDGET_SECONDS = 24   # stop retrying after this, so Vercel never times out
+MAX_TOOL_CALLS = 4          # max function-calling rounds per message (saves RPM)
+
+# Temporary errors worth retrying. 400/401/403/404 are our own mistakes
+# (bad key, wrong model id), so retrying them only wastes time.
+RETRYABLE_CODES = {408, 429, 500, 502, 503, 504}
 
 CHIPS_PATTERN = re.compile(r"\[\s*CHIPS\s*:([^\]]*)\]", re.IGNORECASE)
 
 # Shown to the customer if Gemini fails (network issue, quota, etc.)
 FALLBACK_REPLY = (
-    "Sorry, I am having a small technical problem right now. "
-    "Please try again in a moment, or message us on WhatsApp at "
-    "+91 94882 02320 and our team will help you."
+    "Sorry, our assistant is a little busy right now. "
+    "Please send your message again in a few seconds, or message us on "
+    "WhatsApp at +91 94882 02320 and our team will help you."
 )
 
 # ----------------------------------------------------------------------------
@@ -148,7 +168,10 @@ def get_client() -> genai.Client:
                 "GEMINI_API_KEY not found. Create a .env file next to agent.py "
                 "with this line:\nGEMINI_API_KEY=your_key_here"
             )
-        _client = genai.Client(api_key=api_key)
+        _client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS),
+        )
     return _client
 
 
@@ -227,6 +250,16 @@ def _split_chips(text: str) -> tuple[str, list[str]]:
     return CHIPS_PATTERN.sub("", text).strip(), chips
 
 
+def _is_retryable(error: Exception) -> bool:
+    """True for temporary problems (503 overload, 429 rate limit, timeouts,
+    network drops). False for permanent ones (bad key, wrong model id)."""
+    if isinstance(error, errors.APIError):
+        return error.code in RETRYABLE_CODES
+    if isinstance(error, (RuntimeError, ValueError)) and "Empty reply" not in str(error):
+        return False
+    return True  # timeouts, connection errors, empty reply
+
+
 # ----------------------------------------------------------------------------
 # Main function used by the CLI and api.py
 # ----------------------------------------------------------------------------
@@ -264,44 +297,69 @@ def chat_with_agent(user_message: str, history: list, action: str | None = None,
     history = list(history or [])
     client = get_client()  # raises a clear error if the API key is missing
     links: list[str] = []  # kept across retries so a booking link is not lost
+    started = time.monotonic()
 
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        recommended_products: list[dict] = []  # fresh cards on every attempt
-        found: dict = {}
-        note = _quick_link(action, recommended_products, found)
-        config = types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            tools=_build_tracked_tools(recommended_products, links, found),
-            temperature=0.3,  # low = more factual, fewer creative guesses
-        )
-        try:
-            chat = client.chats.create(model=MODEL_NAME, config=config, history=list(history))
-            response = chat.send_message(user_message + note)
-            reply_text, quick_replies = _split_chips(response.text or "")
-            if not reply_text:
-                raise ValueError("Empty reply from Gemini")
-            if links:
-                reply_text += "\n\nConfirm on WhatsApp: " + links[-1]
-            if cards is not None:
-                cards.update(found)
-            return reply_text, recommended_products, quick_replies, list(chat.get_history())
-        except Exception as error:  # network, quota, bad model name, etc.
-            print(f"[agent error] attempt {attempt}: {type(error).__name__}: {error}", file=sys.stderr)
-            if attempt < MAX_ATTEMPTS:
-                time.sleep(2 ** (attempt - 1))  # 1s, then 2s
+    for model in MODELS:
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            if time.monotonic() - started > TOTAL_BUDGET_SECONDS:
+                print("[agent error] time budget over, sending fallback", file=sys.stderr)
+                return _fallback(action, cards, links, history)
 
-    # All attempts failed: keep the old history so the chat is not corrupted.
+            recommended_products: list[dict] = []  # fresh cards on every attempt
+            found: dict = {}
+            note = _quick_link(action, recommended_products, found)
+            config = types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+                tools=_build_tracked_tools(recommended_products, links, found),
+                temperature=0.3,  # low = more factual, fewer creative guesses
+                automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                    maximum_remote_calls=MAX_TOOL_CALLS
+                ),
+            )
+            try:
+                chat = client.chats.create(model=model, config=config, history=list(history))
+                response = chat.send_message(user_message + note)
+                reply_text, quick_replies = _split_chips(response.text or "")
+                if not reply_text:
+                    raise ValueError("Empty reply from Gemini")
+                if links:
+                    reply_text += "\n\nConfirm on WhatsApp: " + links[-1]
+                if cards is not None:
+                    cards.update(found)
+                return reply_text, recommended_products, quick_replies, list(chat.get_history())
+            except Exception as error:  # network, quota, bad model name, etc.
+                print(
+                    f"[agent error] model={model} attempt={attempt}: "
+                    f"{type(error).__name__}: {error}",
+                    file=sys.stderr,
+                )
+                if not _is_retryable(error):
+                    break  # permanent error on this model: go to the next model
+                # 503/429 overload usually clears in a few seconds:
+                # wait 1s, 2s (+ small random jitter) before the next try.
+                if attempt < MAX_ATTEMPTS:
+                    time.sleep(2 ** (attempt - 1) + random.random() * 0.5)
+
+    return _fallback(action, cards, links, history)
+
+
+def _fallback(action: str | None, cards: dict | None, links: list, history: list):
+    """Reply when every model failed. Quick Link taps (offers, collections,
+    stores) still show their cards, because those are filled by code and do
+    not need Gemini. Old history is kept so the chat is not corrupted."""
     reply_text = FALLBACK_REPLY
+    chips = ["Try again", "Video Call Shopping", "Showroom details"]
     fallback_products: list[dict] = []
     fallback_cards: dict = {}
     if _quick_link(action, fallback_products, fallback_cards):
         reply_text = ("Here you go!" if fallback_products or fallback_cards
                       else "There are no offers right now.")
+        chips = []
     if cards is not None:
         cards.update(fallback_cards)
     if links:
         reply_text += "\n\nYour request is saved. Confirm on WhatsApp: " + links[-1]
-    return reply_text, fallback_products, [], history
+    return reply_text, fallback_products, chips, history
 
 
 # ----------------------------------------------------------------------------

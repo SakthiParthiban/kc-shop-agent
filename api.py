@@ -35,6 +35,51 @@ sessions: dict[str, list] = {}
 # session_id -> what the last photo matched, when it was sent without any text
 photo_notes: dict[str, str] = {}
 
+MAX_SESSIONS = 500       # oldest chats are dropped after this (memory safety)
+MAX_HISTORY_ITEMS = 30   # old messages are trimmed (fewer tokens, faster reply)
+
+BUSY_REPLY = (
+    "Sorry, our assistant is a little busy right now. Please send your message "
+    "again in a few seconds, or message us on WhatsApp at +91 94882 02320."
+)
+BUSY_CHIPS = ["Try again", "Video Call Shopping", "Showroom details"]
+
+
+def busy_response(text: str = BUSY_REPLY) -> "ChatResponse":
+    """A normal 200 reply, so the website shows a friendly message instead of
+    the generic "could not connect" error."""
+    return ChatResponse(reply=text, products=[], quick_replies=BUSY_CHIPS)
+
+
+def _starts_a_turn(content) -> bool:
+    """True if this history item is the customer's own text message (not a tool
+    result). A trimmed history must start here, or Gemini rejects it."""
+    parts = getattr(content, "parts", None) or []
+    return (
+        getattr(content, "role", None) == "user"
+        and any(getattr(part, "text", None) for part in parts)
+        and not any(getattr(part, "function_response", None) for part in parts)
+    )
+
+
+def trim_history(history: list) -> list:
+    """Keep only the latest messages, cutting at a safe turn boundary."""
+    if len(history) <= MAX_HISTORY_ITEMS:
+        return history
+    trimmed = history[-MAX_HISTORY_ITEMS:]
+    for i, content in enumerate(trimmed):
+        if _starts_a_turn(content):
+            return trimmed[i:]
+    return []  # no safe start found: begin a fresh chat rather than break it
+
+
+def remember(store: dict, key: str, value) -> None:
+    """Save into a session dict and drop the oldest entries when it is full."""
+    store.pop(key, None)  # re-insert so active chats stay newest
+    store[key] = value
+    while len(store) > MAX_SESSIONS:
+        store.pop(next(iter(store)))
+
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
@@ -69,7 +114,7 @@ def run_agent(message: str, session_id: str, action: str | None = None):
     reply, products, quick_replies, history = chat_with_agent(
         message, sessions.get(session_id, []), action, cards
     )
-    sessions[session_id] = history
+    remember(sessions, session_id, trim_history(history))
     return reply, products, quick_replies, cards
 
 
@@ -93,8 +138,11 @@ def chat(request: ChatRequest):
 
     try:
         reply, products, quick_replies, cards = run_agent(message, request.session_id, request.action)
-    except RuntimeError as error:  # e.g. GEMINI_API_KEY missing
-        raise HTTPException(status_code=500, detail=str(error))
+    except Exception:  # missing API key, bug, anything: never show a raw error
+        log.exception("chat failed")  # full error goes to the Vercel logs
+        if note:
+            remember(photo_notes, request.session_id, note)  # keep the photo context
+        return busy_response()
 
     return ChatResponse(reply=reply, products=products, quick_replies=quick_replies, **cards)
 
@@ -107,17 +155,20 @@ def chat_image(
 ):
     data = file.file.read(visual_search.MAX_UPLOAD + 1)
     if len(data) > visual_search.MAX_UPLOAD:
-        raise HTTPException(413, "Image is too large (max 6 MB).")
+        return busy_response("That image is too large. Please send a photo under 6 MB.")
     try:
         jpeg = visual_search.to_jpeg(data)
     except Exception:
-        raise HTTPException(415, "Please upload a JPG, PNG or WEBP image.")
+        return busy_response("Please upload a JPG, PNG or WEBP image.")
     try:
         cropped = visual_search.crop_product(jpeg)
         result = visual_search.search(visual_search.embed(cropped))
     except Exception:
         log.exception("visual search failed")
-        raise HTTPException(502, "Image search is unavailable right now.")
+        return busy_response(
+            "Sorry, photo search is busy right now. Please try again in a few seconds, "
+            "or tell me what you are looking for in words."
+        )
 
     note = describe_match(result)
     text = message.strip()
@@ -137,7 +188,7 @@ def chat_image(
         except Exception:
             log.exception("agent failed, returning the photo matches only")
 
-    photo_notes[session_id] = note
+    remember(photo_notes, session_id, note)
     return ChatResponse(
         reply=result["reply"], products=result["products"], quick_replies=result["quick_replies"]
     )
