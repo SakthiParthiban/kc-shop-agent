@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight, CheckCheck, ChevronRight, Headset, ImagePlus, MessageCircleMore, Minus,
-  ShieldCheck, Sparkle, Store, Tag, Truck, User, X,
+  ShieldCheck, Sparkle, Store, Tag, Truck, User, X, Heart, ShoppingCart, ThumbsDown, ThumbsUp,
 } from 'lucide-react'
 
 const API_URL = import.meta.env.DEV ? 'http://localhost:8000/api/chat' : '/api/chat'
+
+const EMBED = new URLSearchParams(window.location.search).has('embed')
+const LINK_TARGET = EMBED ? '_top' : '_blank' // store pages open in the same tab
+const SAVE_KEY = 'kc-chat'
+
+function loadSaved() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SAVE_KEY))
+    return data && Date.now() - data.at < 24 * 60 * 60 * 1000 ? data : null
+  } catch {
+    return null
+  }
+}
 
 // Phone photos are often 4-8 MB, so shrink before uploading.
 async function compressImage(file, maxSide = 1280) {
@@ -23,16 +36,91 @@ async function compressImage(file, maxSide = 1280) {
 
 const QUICK_LINKS = [
   { label: 'Browse Collections', icon: DressIcon, message: 'Show me your collections', action: 'collections' },
-  { label: 'Shipping Info', icon: Truck, message: 'What are the shipping and COD rules?' },
+  { label: 'Shipping Info', icon: Truck, message: 'What are the shipping and COD rules?', action: 'shipping' },
   { label: 'Offers & Deals', icon: Tag, message: 'Show me current offers and deals', action: 'offers' },
-  { label: 'Video Call Shopping', icon: Headset, message: 'I want to book Video Call Shopping' },
+  { label: 'Video Call Shopping', icon: Headset, message: 'I want to book Video Call Shopping', action: 'video' },
   { label: 'Search by Photo', icon: ImagePlus, action: 'photo' },
   { label: 'Our Showrooms', icon: Store, message: 'Show me your showrooms', action: 'stores' },
 ]
 
 const now = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 const newSessionId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-const welcome = () => ({ id: 'welcome', role: 'bot', text: 'Hello! 👋\nHow can I help you today?', time: now() })
+const welcome = () => ({ id: 'welcome', role: 'bot', text: 'Hello! 👋 Welcome to K. Chinnadurai & Co.\nWhich language do you prefer?', time: now() })
+const LANGUAGES = [
+  { code: 'en', label: 'English', ready: 'Great! How can I help you today?' },
+  { code: 'ta', label: 'தமிழ்', ready: 'சரி! இன்று நான் எப்படி உதவலாம்?' },
+  { code: 'tanglish', label: 'Thanglish', ready: 'Super! Sollunga, enna paakkareenga?' },
+  { code: 'hi', label: 'हिन्दी', ready: 'ठीक है! आज मैं आपकी कैसे मदद करूँ?' },
+  { code: 'te', label: 'తెలుగు', ready: 'సరే! ఈరోజు మీకు ఎలా సహాయం చేయగలను?' },
+  { code: 'ml', label: 'മലയാളം', ready: 'ശരി! ഇന്ന് ഞാൻ എങ്ങനെ സഹായിക്കണം?' },
+]
+// Quick link labels per language, in QUICK_LINKS order. First item is the heading.
+const LABELS = {
+  en: ['Quick Links', 'Browse Collections', 'Shipping Info', 'Offers & Deals', 'Video Call Shopping', 'Search by Photo', 'Our Showrooms'],
+  ta: ['விரைவு இணைப்புகள்', 'கலெக்ஷன்கள்', 'டெலிவரி விவரம்', 'சலுகைகள்', 'வீடியோ கால் ஷாப்பிங்', 'போட்டோ தேடல்', 'ஷோரூம்கள்'],
+  tanglish: ['Quick Links', 'Collections paakka', 'Delivery details', 'Offers', 'Video Call Shopping', 'Photo vechu thedu', 'Namma showrooms'],
+  hi: ['क्विक लिंक्स', 'कलेक्शन देखें', 'डिलीवरी जानकारी', 'ऑफ़र', 'वीडियो कॉल शॉपिंग', 'फोटो से खोजें', 'हमारे शोरूम'],
+  te: ['క్విక్ లింక్స్', 'కలెక్షన్లు', 'డెలివరీ వివరాలు', 'ఆఫర్లు', 'వీడియో కాల్ షాపింగ్', 'ఫోటోతో వెతకండి', 'మా షోరూమ్‌లు'],
+  ml: ['ക്വിക്ക് ലിങ്കുകൾ', 'കളക്ഷനുകൾ', 'ഡെലിവറി വിവരം', 'ഓഫറുകൾ', 'വീഡിയോ കോൾ ഷോപ്പിംഗ്', 'ഫോട്ടോ വഴി തിരയൂ', 'ഷോറൂമുകൾ'],
+}
+
+// Cart and wishlist run on the Shopify page (the theme snippet), not inside the iframe.
+const STORE_ORIGINS = /^https:\/\/((www\.)?kchinnaduraiandco\.com|[a-z0-9-]+\.myshopify\.com|[a-z0-9-]+\.shopifypreview\.com)$/
+
+function askStore(action, handle) {
+  return new Promise((resolve) => {
+    const id = `${Date.now()}-${Math.random()}`
+    const done = (result) => {
+      clearTimeout(timer)
+      window.removeEventListener('message', onMessage)
+      resolve(result)
+    }
+    const onMessage = (e) => {
+      if (e.source !== window.parent || !STORE_ORIGINS.test(e.origin)) return
+      if (e.data?.type === 'kc-result' && e.data.id === id) done(e.data)
+    }
+    const timer = setTimeout(() => done({ status: 'error' }), 8000)
+    window.addEventListener('message', onMessage)
+    window.parent.postMessage({ type: 'kc-action', action, handle, id }, '*')
+  })
+}
+
+function CardActions({ product }) {
+  const [result, setResult] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const handle = product.product_url.split('/products/')[1]?.split(/[?#]/)[0]
+  if (!EMBED || !handle) return null
+
+  async function run(action) {
+    setBusy(true)
+    setResult({ ...(await askStore(action, handle)), action })
+    setBusy(false)
+  }
+
+  const link = 'block text-center text-[11px] font-semibold text-[#B0004C] underline'
+  const status = result?.status
+  return (
+    <div className="space-y-1">
+      <div className="flex gap-1">
+        <button type="button" disabled={busy} onClick={() => run('cart')} aria-label="Add to cart" title="Add to cart"
+          className="flex flex-1 cursor-pointer justify-center rounded-full border border-[#B8004C] py-1 text-[#B8004C] disabled:opacity-50">
+          <ShoppingCart className="size-4" />
+        </button>
+        <button type="button" disabled={busy} onClick={() => run('wishlist')} aria-label="Add to wishlist" title="Add to wishlist"
+          className="flex flex-1 cursor-pointer justify-center rounded-full border border-[#B8004C] py-1 text-[#B8004C] disabled:opacity-50">
+          <Heart className={`size-4 ${status === 'saved' ? 'fill-current' : ''}`} />
+        </button>
+      </div>
+      {status === 'added' && <a href={result.url} target="_top" className={link}>Added ✓ View cart</a>}
+      {status === 'saved' && <p className="text-center text-[11px] text-[#1E7A2C]">Saved ✓</p>}
+      {status === 'login' && <a href={result.url} target="_top" className={link}>Login to save</a>}
+      {status === 'open' && <a href={product.product_url} target="_top" className={link}>Open to {result.action === 'cart' ? 'choose options' : 'save'}</a>}
+      {status === 'soldout' && <p className="text-center text-[11px] text-[#8F6B78]">Sold out</p>}
+      {status === 'error' && <p className="text-center text-[11px] text-[#8F6B78]">Please try again</p>}
+    </div>
+  )
+}
+
 const isWebUrl = (url) => /^https?:\/\//i.test(url || '')
 
 /* Turns **bold** and links in the bot reply into real elements (no raw HTML). */
@@ -115,9 +203,10 @@ function ProductCard({ product }) {
             <span className="ml-1 font-bold text-[#1E7A2C]">{off}% off</span>
           </p>
         )}
+        {isWebUrl(product.product_url) && <CardActions product={product} />}
         {isWebUrl(product.product_url) && (
-          <a href={product.product_url} target="_blank" rel="noopener noreferrer"
-            className="mt-auto flex items-center justify-center gap-1 rounded-full bg-[#B8004C] py-1.5 text-xs font-semibold text-white hover:bg-[#780032]">
+          <a href={product.product_url} target={LINK_TARGET} rel="noopener noreferrer"
+            className="flex items-center justify-center gap-1 rounded-full bg-[#B8004C] py-1.5 text-xs font-semibold text-white hover:bg-[#780032]">
             View &amp; Buy <ArrowUpRight className="size-3.5" />
           </a>
         )}
@@ -130,7 +219,7 @@ function CollectionLinks({ collections }) {
   return (
     <div className="ml-[52px] grid grid-cols-2 gap-1.5">
       {collections.map((c) => (
-        <a key={c.url} href={c.url} target="_blank" rel="noopener noreferrer"
+        <a key={c.url} href={c.url} target={LINK_TARGET} rel="noopener noreferrer"
           className="flex items-center justify-between gap-1 rounded-[10px] border border-[#ECCFC9] bg-white px-2.5 py-2 text-[11px] font-medium text-[#5C0A2A] hover:border-[#B8004C]">
           {c.title}
           <ChevronRight className="size-3.5 shrink-0 text-[#8A0E3C]" />
@@ -144,7 +233,7 @@ function CollectionLinks({ collections }) {
 function StoreCard({ store }) {
   return (
     <article className="flex w-52 shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-[#EFD9D3] bg-white">
-      <a href={store.page_url} target="_blank" rel="noopener noreferrer" className="block">
+      <a href={store.page_url} target={LINK_TARGET} rel="noopener noreferrer" className="block">
         <img src={store.image_url} alt={`${store.city} showroom`} loading="lazy"
           className="aspect-[16/10] w-full bg-[#F7EFEA] object-cover" />
         <h3 className="px-2 pt-2 font-serif text-sm font-bold text-[#B0004C]">{store.city} ({store.opened})</h3>
@@ -164,18 +253,19 @@ function StoreCard({ store }) {
   )
 }
 
-function QuickLinks({ onSelect, disabled }) {
+function QuickLinks({ onSelect, disabled, lang }) {
+  const [heading, ...labels] = LABELS[lang] ?? LABELS.en
   return (
     <section className="ml-0 sm:ml-9 rounded-2xl border border-[#F4E1DA] bg-[#FAF3EE] p-2">
       <h2 className="mb-2 flex items-center gap-2 px-1 font-serif text-sm font-bold text-[#8A0E3C]">
-        <Sparkle className="size-3.5 fill-current" /> Quick Links
+        <Sparkle className="size-3.5 fill-current" /> {heading}
       </h2>
       <div className="grid grid-cols-2 gap-1.5">
-        {QUICK_LINKS.map(({ label, icon: Icon, message, action }) => (
-          <button key={label} type="button" disabled={disabled} onClick={() => onSelect(message, action)}
+        {QUICK_LINKS.map(({ label, icon: Icon, message, action }, i) => (
+          <button key={label} type="button" disabled={disabled} onClick={() => onSelect(lang && lang !== 'en' ? labels[i] : message, action)}
             className="flex min-h-[34px] min-w-0 cursor-pointer items-center gap-1.5 rounded-[10px] border border-[#ECCFC9] bg-[#FFFAF8] pr-1 pl-2 text-left text-[#5C0A2A] transition hover:border-[#B8004C] hover:bg-white disabled:opacity-50">
             <Icon className="size-4 shrink-0 text-[#A80046]" strokeWidth={2.2} />
-            <span className="min-w-0 flex-1 text-[10.5px] leading-tight font-medium tracking-tight">{label}</span>
+            <span className="min-w-0 flex-1 text-[10.5px] leading-tight font-medium tracking-tight">{labels[i] ?? label}</span>
             <ChevronRight className="size-3.5 shrink-0 text-[#8A0E3C]" />
           </button>
         ))}
@@ -184,7 +274,7 @@ function QuickLinks({ onSelect, disabled }) {
   )
 }
 
-function Message({ message }) {
+function Message({ message, onVote }) {
   if (message.role === 'user') {
     return (
       <div className="flex justify-end gap-2">
@@ -213,7 +303,16 @@ function Message({ message }) {
           <div className="w-fit rounded-2xl bg-[#F7EFEA] px-3.5 py-2 text-sm leading-[1.45] break-words whitespace-pre-wrap text-[#1F0A12]">
             <RichText text={message.text} />
           </div>
-          <span className="mt-1 block text-[10px] text-[#6B4A57]">{message.time}</span>
+          <div className="mt-1 flex items-center gap-2 text-[10px] text-[#6B4A57]">
+            <span>{message.time}</span>
+            {message.fromApi && onVote && [[true, ThumbsUp, 'Helpful'], [false, ThumbsDown, 'Not helpful']].map(([value, Icon, label]) => (
+              <button key={label} type="button" aria-label={label} title={label} aria-pressed={message.vote === value}
+                onClick={() => onVote(message, value)}
+                className={`cursor-pointer rounded-full p-1 ${message.vote === value ? 'bg-[#B8004C] text-white' : 'hover:bg-[#F7EFEA]'}`}>
+                <Icon className="size-3.5" />
+              </button>
+            ))}
+          </div>
         </div>
       </div>
       {message.products?.length > 0 && (
@@ -232,15 +331,31 @@ function Message({ message }) {
 }
 
 export default function App() {
-  const [open, setOpen] = useState(true)
-  const [messages, setMessages] = useState(() => [welcome()])
+  const [saved] = useState(loadSaved)
+  const [open, setOpen] = useState(() => (EMBED ? Boolean(saved?.open) : true))
+  const [messages, setMessages] = useState(() => saved?.messages ?? [welcome()])
   const [input, setInput] = useState('')
+  const [lang, setLang] = useState(() => saved?.lang ?? null)
   const [loading, setLoading] = useState(false)
-  const sessionId = useRef(newSessionId())
+  const sessionId = useRef(saved?.session ?? newSessionId())
   const scrollRef = useRef(null)
   const fileRef = useRef(null)
   const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState(null) // photo waiting for the Send button
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        at: Date.now(), open, lang, session: sessionId.current,
+        messages: messages.slice(-30).map((m) => ({ ...m, image: undefined })),
+      }))
+    } catch { /* storage blocked: the chat just starts fresh */ }
+  }, [messages, open, lang])
+
+  // Tell the Shopify page to resize the iframe.
+  useEffect(() => {
+    if (EMBED) window.parent.postMessage({ type: 'kc-chat', open }, '*')
+  }, [open])
 
   // Bring the newest user message to the top, so long replies are read from the start.
   useEffect(() => {
@@ -263,14 +378,14 @@ export default function App() {
       const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, session_id: session, action }),
+        body: JSON.stringify({ message, session_id: session, action, lang }),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
       if (session !== sessionId.current) return // chat was closed meanwhile
       add({
         role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,
-        collections: data.collections, stores: data.stores,
+        collections: data.collections, stores: data.stores, fromApi: true,
       })
     } catch {
       if (session !== sessionId.current) return
@@ -314,13 +429,14 @@ export default function App() {
       form.append('file', await compressImage(file), 'upload.jpg')
       form.append('session_id', session)
       form.append('message', text)
+      form.append('lang', lang ?? '')
       const res = await fetch(`${API_URL}/image`, { method: 'POST', body: form })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
       if (session !== sessionId.current) return // chat was closed meanwhile
       add({
         role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,
-        collections: data.collections, stores: data.stores,
+        collections: data.collections, stores: data.stores, fromApi: true,
       })
     } catch {
       if (session !== sessionId.current) return
@@ -328,6 +444,29 @@ export default function App() {
     } finally {
       if (session === sessionId.current) setLoading(false)
     }
+  }
+
+  // Picking a language is handled here, so it costs no AI call.
+  function chooseLanguage({ code, label, ready }) {
+    setLang(code)
+    setMessages((all) => [...all,
+      { id: newSessionId(), time: now(), role: 'user', text: label },
+      { id: newSessionId(), time: now(), role: 'bot', text: ready },
+    ])
+  }
+
+  function vote(target, helpful) {
+    setMessages((all) => all.map((m) => (m.id === target.id ? { ...m, vote: helpful } : m)))
+    const index = messages.findIndex((m) => m.id === target.id)
+    const question = messages.slice(0, index).findLast((m) => m.role === 'user')?.text ?? ''
+    fetch(API_URL.replace(/chat$/, 'feedback'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionId.current, message_id: target.id, helpful,
+        question: question.slice(0, 1000), reply: target.text.slice(0, 2000),
+      }),
+    }).catch(() => {}) // a lost vote must not disturb the chat
   }
 
   function handlePick(event) {
@@ -366,6 +505,7 @@ export default function App() {
   function closeChat() {
     sessionId.current = newSessionId()
     setMessages([welcome()])
+    setLang(null)
     setInput('')
     removePending()
     setLoading(false)
@@ -376,14 +516,16 @@ export default function App() {
   const lastUserId = messages.findLast((m) => m.role === 'user')?.id
 
   return (
-    <main className="min-h-dvh bg-[#FDF8F5] font-sans">
-      <div className="h-9 bg-[#F8EFEB]" />
-      <div className="h-[11px] bg-[#E91E63]" />
+    <main className={`min-h-dvh font-sans ${EMBED ? '' : 'bg-[#FDF8F5]'}`}>
+      {!EMBED && <div className="h-9 bg-[#F8EFEB]" />}
+      {!EMBED && <div className="h-[11px] bg-[#E91E63]" />}
 
       {open && (
         <section aria-label="Customer Support chat"
           onPaste={handlePaste} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
-          className="fixed right-3 bottom-[84px] flex h-[586px] max-h-[calc(100dvh-96px)] w-[400px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[22px] bg-[#FDF8F5] shadow-[0_10px_40px_rgba(120,0,50,0.18)] sm:right-[59px] sm:bottom-[79px]">
+          className={`fixed flex flex-col overflow-hidden rounded-[22px] bg-[#FDF8F5] shadow-[0_10px_40px_rgba(120,0,50,0.18)] ${EMBED
+            ? 'inset-x-2 top-2 bottom-[74px]'
+            : 'right-3 bottom-[84px] h-[586px] max-h-[calc(100dvh-96px)] w-[400px] max-w-[calc(100vw-24px)] sm:right-[59px] sm:bottom-[79px]'}`}>
           {dragging && (
             <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-[#B8004C] bg-[#FDF8F5]/95 text-[#8A0E3C]">
               <ImagePlus className="size-9" />
@@ -411,11 +553,24 @@ export default function App() {
 
           <div ref={scrollRef} aria-live="polite" className="relative flex-1 space-y-3 overflow-y-auto px-4 pt-5 pb-2 [scrollbar-width:thin]">
             <Message message={messages[0]} />
-            <QuickLinks disabled={loading}
-              onSelect={(message, action) => (action === 'photo' ? fileRef.current?.click() : send(message, action))} />
+            {!lang && (
+              <div className="ml-[52px] flex flex-wrap gap-1.5">
+                {LANGUAGES.map((option) => (
+                  <button key={option.code} type="button" disabled={loading} onClick={() => chooseLanguage(option)}
+                    className="cursor-pointer rounded-full border border-[#B8004C] bg-white px-3 py-1.5 text-xs font-semibold text-[#8A0E3C] hover:bg-[#FAF3EE]">
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* Shown after a language is picked (or the customer just starts typing). */}
+            {!lang && !messages.some((m) => m.role === 'user') ? null : (
+              <QuickLinks disabled={loading} lang={lang}
+                onSelect={(message, action) => (action === 'photo' ? fileRef.current?.click() : send(message, action))} />
+            )}
             {messages.slice(1).map((m) => (
               <div key={m.id} data-last-user={m.id === lastUserId ? '' : undefined}>
-                <Message message={m} />
+                <Message message={m} onVote={vote} />
               </div>
             ))}
             {loading && (
@@ -479,7 +634,7 @@ export default function App() {
       )}
 
       <button type="button" aria-label={open ? 'Minimize chat' : 'Open chat'} onClick={() => setOpen(!open)}
-        className="fixed right-[18px] bottom-[28px] grid size-[54px] cursor-pointer place-items-center rounded-full border-2 border-white bg-gradient-to-br from-[#EC1A6E] to-[#B8004C] text-white shadow-[0_6px_22px_rgba(232,25,100,0.45)] transition hover:scale-105">
+        className={`fixed grid size-[54px] cursor-pointer place-items-center rounded-full border-2 border-white bg-gradient-to-br from-[#EC1A6E] to-[#B8004C] text-white shadow-[0_6px_22px_rgba(232,25,100,0.45)] transition hover:scale-105 ${EMBED ? 'right-[11px] bottom-[11px]' : 'right-[18px] bottom-[28px]'}`}>
         <MessageCircleMore className="size-7" />
         <span className="absolute right-0 bottom-0.5 size-3 rounded-full border-2 border-white bg-[#4CB528]" />
       </button>

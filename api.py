@@ -11,12 +11,15 @@ Run:
 
 import logging
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from google.genai import types
 from pydantic import BaseModel, Field
 
+import replies
+import store
 import visual_search
-from agent import chat_with_agent
+from agent import _quick_link, chat_with_agent
 
 log = logging.getLogger("api")
 
@@ -24,18 +27,11 @@ app = FastAPI(title="K. Chinnadurai & Co AI Concierge")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "*"],
-    allow_credentials=False,  # must stay False while "*" is allowed
+    allow_origins=["http://localhost:5173"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# session_id -> Gemini chat history (in memory: cleared on server restart)
-sessions: dict[str, list] = {}
-# session_id -> what the last photo matched, when it was sent without any text
-photo_notes: dict[str, str] = {}
-
-MAX_SESSIONS = 500       # oldest chats are dropped after this (memory safety)
 MAX_HISTORY_ITEMS = 30   # old messages are trimmed (fewer tokens, faster reply)
 
 BUSY_REPLY = (
@@ -62,6 +58,18 @@ def _starts_a_turn(content) -> bool:
     )
 
 
+def shrink_old_results(history: list) -> None:
+    """Drop long URLs from older search results: fewer tokens, same facts."""
+    for content in history[:-6]:
+        for part in content.parts or []:
+            response = getattr(part.function_response, "response", None)
+            if response and isinstance(response.get("result"), list):
+                response["result"] = [
+                    {k: v for k, v in item.items() if not k.endswith("url")}
+                    if isinstance(item, dict) else item
+                    for item in response["result"]]
+
+
 def trim_history(history: list) -> list:
     """Keep only the latest messages, cutting at a safe turn boundary."""
     if len(history) <= MAX_HISTORY_ITEMS:
@@ -73,18 +81,30 @@ def trim_history(history: list) -> list:
     return []  # no safe start found: begin a fresh chat rather than break it
 
 
-def remember(store: dict, key: str, value) -> None:
-    """Save into a session dict and drop the oldest entries when it is full."""
-    store.pop(key, None)  # re-insert so active chats stay newest
-    store[key] = value
-    while len(store) > MAX_SESSIONS:
-        store.pop(next(iter(store)))
+LIMIT_REPLY = (
+    "You have sent many messages in a short time. Please wait a little and try "
+    "again, or message us on WhatsApp at +91 94882 02320."
+)
+DAILY_CAP = 3000  # all customers together; protects the AI bill
+
+
+def within_limits(http: Request, session_id: str, kind: str) -> bool:
+    forwarded = http.headers.get("x-real-ip") or http.headers.get("x-forwarded-for", "")
+    ip = forwarded.split(",")[0].strip() or (http.client.host if http.client else "unknown")
+    per_min, per_day = (10, 60) if kind == "chat" else (3, 10)
+    # IP limits are looser: many mobile customers share one IP address.
+    return (store.allow(f"{kind}:s:{session_id}", per_min, 60)
+            and store.allow(f"{kind}:s:{session_id}", per_day, 86400)
+            and store.allow(f"{kind}:ip:{ip}", per_min * 4, 60)
+            and store.allow(f"{kind}:ip:{ip}", per_day * 5, 86400)
+            and store.allow("all", DAILY_CAP, 86400))
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     session_id: str = Field(min_length=1, max_length=100)
     action: str | None = Field(default=None, max_length=20)  # Quick Link taps
+    lang: str | None = Field(default=None, max_length=10)
 
 
 class ChatResponse(BaseModel):
@@ -109,39 +129,67 @@ def describe_match(result: dict) -> str:
     )
 
 
-def run_agent(message: str, session_id: str, action: str | None = None):
+def run_agent(message: str, session_id: str, history: list, action: str | None = None,
+              lang: str | None = None):
     cards: dict = {}
-    reply, products, quick_replies, history = chat_with_agent(
-        message, sessions.get(session_id, []), action, cards
-    )
-    remember(sessions, session_id, trim_history(history))
+    reply, products, quick_replies, history = chat_with_agent(message, history, action, cards, lang)
+    shrink_old_results(history)
+    store.save_session(session_id, trim_history(history))
     return reply, products, quick_replies, cards
+
+
+class Feedback(BaseModel):
+    session_id: str = Field(min_length=1, max_length=100)
+    message_id: str = Field(min_length=1, max_length=100)
+    helpful: bool
+    question: str = Field(default="", max_length=1000)
+    reply: str = Field(default="", max_length=2000)
+
+
+@app.post("/api/feedback")
+def feedback(vote: Feedback, http: Request):
+    ip = (http.headers.get("x-real-ip") or http.headers.get("x-forwarded-for", "")).split(",")[0]
+    if not store.allow(f"feedback:{ip or vote.session_id}", 30, 60):
+        raise HTTPException(status_code=429, detail="Too many requests.")
+    return {"saved": store.save_feedback(**vote.model_dump())}
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "database": store.db() is not None}
 
 
 # Plain "def" (not async): FastAPI runs it in a thread, so a slow Gemini call
 # does not block other requests.
 @app.post("/api/chat", response_model=ChatResponse)
-def chat(request: ChatRequest):
+def chat(request: ChatRequest, http: Request):
     message = request.message.strip()
     if not message:
         raise HTTPException(status_code=422, detail="Message is empty.")
 
+    if not within_limits(http, request.session_id, "chat"):
+        return busy_response(LIMIT_REPLY)
+
     # A follow-up like "price enna?" needs to know which photo was sent.
-    note = photo_notes.pop(request.session_id, None)
+    history, note = store.load_session(request.session_id)
     if note and not request.action:
         message = f"{note}\nCustomer's message: {message}"
 
     try:
-        reply, products, quick_replies, cards = run_agent(message, request.session_id, request.action)
+        # Button taps: fixed reply, no AI call. It is still added to the chat memory.
+        lang = request.lang or "en"
+        if request.action in replies.QUICK["en"] and lang in replies.QUICK:
+            products, cards = [], {}
+            _quick_link(request.action, products, cards)
+            text, chips = replies.quick_text(lang, request.action, bool(products))
+            history += [types.Content(role="user", parts=[types.Part(text=request.message)]),
+                        types.Content(role="model", parts=[types.Part(text=text)])]
+            store.save_session(request.session_id, trim_history(history), note)
+            return ChatResponse(reply=text, products=products, quick_replies=chips, **cards)
+        reply, products, quick_replies, cards = run_agent(
+            message, request.session_id, history, request.action, request.lang)
     except Exception:  # missing API key, bug, anything: never show a raw error
         log.exception("chat failed")  # full error goes to the Vercel logs
-        if note:
-            remember(photo_notes, request.session_id, note)  # keep the photo context
         return busy_response()
 
     return ChatResponse(reply=reply, products=products, quick_replies=quick_replies, **cards)
@@ -149,10 +197,14 @@ def chat(request: ChatRequest):
 
 @app.post("/api/chat/image", response_model=ChatResponse)
 def chat_image(
+    http: Request,
     file: UploadFile = File(...),
     session_id: str = Form(..., min_length=1, max_length=100),
     message: str = Form("", max_length=1000),
+    lang: str = Form("", max_length=10),
 ):
+    if not within_limits(http, session_id, "photo"):
+        return busy_response(LIMIT_REPLY)
     data = file.file.read(visual_search.MAX_UPLOAD + 1)
     if len(data) > visual_search.MAX_UPLOAD:
         return busy_response("That image is too large. Please send a photo under 6 MB.")
@@ -172,12 +224,12 @@ def chat_image(
 
     note = describe_match(result)
     text = message.strip()
+    history, _ = store.load_session(session_id)
     if text:
         try:
             reply, products, quick_replies, cards = run_agent(
-                f"{note}\nCustomer's message: {text}", session_id
+                f"{note}\nCustomer's message: {text}", session_id, history, lang=lang
             )
-            photo_notes.pop(session_id, None)
             # If the agent ran its own search (e.g. "under 1000"), show those instead.
             return ChatResponse(
                 reply=reply,
@@ -188,7 +240,8 @@ def chat_image(
         except Exception:
             log.exception("agent failed, returning the photo matches only")
 
-    remember(photo_notes, session_id, note)
+    store.save_session(session_id, history, note)
     return ChatResponse(
-        reply=result["reply"], products=result["products"], quick_replies=result["quick_replies"]
+        reply=replies.PHOTO.get(lang, {}).get(result["match_type"], result["reply"]),
+        products=result["products"], quick_replies=result["quick_replies"]
     )

@@ -25,6 +25,8 @@ from google import genai
 from google.genai import types
 from PIL import Image, ImageOps
 
+import shopify_live
+
 load_dotenv()
 log = logging.getLogger("visual_search")
 
@@ -148,21 +150,19 @@ def build_index() -> None:
 
 def search(query_vec: list[float], limit: int = 6) -> dict:
     con = connect()
-    rows = con.execute(
-        "SELECT p.*, e.vec FROM products p "
-        "JOIN product_embeddings e ON e.product_id = CAST(p.id AS TEXT) "
-        "WHERE p.available = 1"
-    ).fetchall()
+    rows = con.execute("SELECT product_id, vec FROM product_embeddings").fetchall()
     con.close()
 
-    scored = []
+    ranked = []
     for row in rows:
         vec = array("f")
         vec.frombytes(row["vec"])
-        score = sum(a * b for a, b in zip(query_vec, vec))
-        product = {k: row[k] for k in row.keys() if k != "vec"}
-        scored.append((score, product))
-    scored.sort(key=lambda x: x[0], reverse=True)
+        ranked.append((sum(a * b for a, b in zip(query_vec, vec)), int(row["product_id"])))
+    ranked.sort(reverse=True)
+
+    # Embeddings are stored; price and stock come live from Shopify.
+    live = shopify_live.by_ids([pid for _, pid in ranked[:30]])
+    scored = [(s, live[pid]) for s, pid in ranked[:30] if pid in live and live[pid]["available"]]
     log.warning("top scores: %s", [(round(s, 3), p["title"]) for s, p in scored[:3]])
 
     if not scored or scored[0][0] < SIMILAR_SCORE:

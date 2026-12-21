@@ -1,0 +1,65 @@
+"""
+replies.py - fixed replies for button taps and photo search (no AI call, no cost).
+Other languages fall through to the AI.
+"""
+
+LANGUAGES = {
+    "en": "English", "ta": "Tamil (Tamil script)", "tanglish": "Thanglish (Tamil in English letters)",
+    "hi": "Hindi", "te": "Telugu", "ml": "Malayalam",
+}
+
+QUICK = {
+    "en": {
+        "offers": "Here are our current offers. Which one do you like?",
+        "no_offers": "There are no offers right now. Shall I show sarees in your budget?",
+        "collections": "Here are our collections. Tap one to explore.",
+        "stores": "Here are our showrooms. Tap for directions or to call.",
+        "shipping": "Free shipping across India on orders above ₹1,000, and we ship worldwide. "
+                    "COD is available below ₹5,000 (not for customised orders). "
+                    "Easy returns and exchange within 7 days.",
+        "video": "Sure! Please share your name and phone number for a Video Call Shopping callback. "
+                 "We use the number only for this call.",
+        "chips": ["Offers & Deals", "Silk sarees under ₹1500", "Showroom details"],
+    },
+    "ta": {
+        "offers": "தற்போதைய சலுகைகள் இதோ. உங்களுக்கு எது பிடித்திருக்கிறது?",
+        "no_offers": "இப்போது சலுகைகள் எதுவும் இல்லை. உங்கள் பட்ஜெட்டில் சேலைகள் காட்டவா?",
+        "collections": "எங்கள் கலெக்ஷன்கள் இதோ. பார்க்க ஒன்றைத் தொடுங்கள்.",
+        "stores": "எங்கள் ஷோரூம்கள் இதோ. வழி பார்க்க அல்லது அழைக்கத் தொடுங்கள்.",
+        "shipping": "₹1,000-க்கு மேல் ஆர்டருக்கு இந்தியா முழுவதும் இலவச டெலிவரி; வெளிநாட்டுக்கும் அனுப்புகிறோம். "
+                    "₹5,000-க்கு கீழ் COD உண்டு (கஸ்டமைஸ் ஆர்டருக்கு இல்லை). "
+                    "7 நாட்களுக்குள் ரிட்டர்ன் / எக்ஸ்சேஞ்ச் செய்யலாம்.",
+        "video": "சரி! வீடியோ கால் ஷாப்பிங்கிற்கு உங்கள் பெயர் மற்றும் போன் நம்பரைச் சொல்லுங்கள். "
+                 "இந்த அழைப்புக்கு மட்டுமே நம்பரைப் பயன்படுத்துவோம்.",
+        "chips": ["சலுகைகள்", "₹1500-க்குள் பட்டு சேலை", "ஷோரூம் விவரம்"],
+    },
+    "tanglish": {
+        "offers": "Ippo irukka offers idho. Ungaluku edhu pudichirukku?",
+        "no_offers": "Ippo offers edhuvum illa. Unga budget-la sarees kaattava?",
+        "collections": "Namma collections idho. Paaka onna tap pannunga.",
+        "stores": "Namma showrooms idho. Directions illa call-ku tap pannunga.",
+        "shipping": "₹1,000-ku mela order-ku India full-ah free shipping; worldwide-um anupparom. "
+                    "₹5,000-ku keezha COD irukku (customised order-ku illa). "
+                    "7 days-kulla return / exchange pannalaam.",
+        "video": "Kandippa! Video Call Shopping-ku unga peyar and phone number sollunga. "
+                 "Indha call-ku mattum dhaan number use pannuvom.",
+        "chips": ["Offers", "1500 kulla silk saree", "Showroom details"],
+    },
+}
+
+PHOTO = {
+    "ta": {"exact": "கிடைத்துவிட்டது! இதே மாதிரி பொருட்கள் இதோ.",
+           "similar": "அதே பொருள் கிடைக்கவில்லை; ஸ்டாக்கில் உள்ள நெருங்கிய மாடல்கள் இதோ.",
+           "none": "இதற்குப் பொருத்தமானது கிடைக்கவில்லை. வீடியோ காலில் எங்கள் குழு பார்த்துச் சொல்லும்."},
+    "tanglish": {"exact": "Kedaichiruchu! Idhe collection-la irukkaradhu idho.",
+                 "similar": "Adhe piece kedaikkala; stock-la irukka close-ana models idho.",
+                 "none": "Idhukku match kedaikkala. Video call-la namma team paathu solluvaanga."},
+}
+
+
+def quick_text(lang: str, action: str, found_something: bool) -> tuple[str, list] | None:
+    texts = QUICK.get(lang)
+    if not texts or action not in texts:
+        return None
+    key = "no_offers" if action == "offers" and not found_something else action
+    return texts[key], texts["chips"]

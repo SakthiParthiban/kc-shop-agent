@@ -19,10 +19,11 @@ Quick test (needs catalog.db from sync_products.py):
 
 import re
 import sqlite3
-from datetime import datetime, timedelta
 from urllib.parse import quote
 
 import knowledge_base as kb
+import shopify_live
+import store
 
 DB_PATH = "catalog.db"
 MAX_RESULTS = 5
@@ -68,6 +69,38 @@ def _escape_like(text: str) -> str:
 
 
 # ----------------------------------------------------------------------------
+# The customer's own words decide the product type, not only the AI's query.
+# ----------------------------------------------------------------------------
+SAREE_WORDS = re.compile(
+    r"saree|\bsari(s)?\b|pudavai|podavai|\bselai|seelai|சேலை|சேலைகள்|புடவை|साड़ी|साड़ि|साडी|చీర|സാരി", re.I)
+SILK_WORDS = re.compile(r"silk|\bpattu\b|சில்க்|பட்டு|सिल्क|रेशम|సిల్క్|పట్టు|സിൽക്ക്|പട്ടു", re.I)
+OTHER_WORDS = re.compile(
+    r"frock|pavadai|chudi|churidar|lehenga|midi|palazzo|plazzo|dhavani|half|dress|kids|girl|"
+    r"inskirt|petticoat|jewel|watch|bag|பாவாடை|சுடி|தாவணி|குழந்தை", re.I)
+
+
+def enforce_query(query: str, message: str) -> str:
+    """'silk' for a customer who asked for silk sarees -> 'silk saree'."""
+    words = []
+    for w in _split_keywords(query):
+        if w in ("sari", "pudavai", "podavai", "selai", "seelai"):
+            w = "saree"
+        elif w == "pattu" and "pavadai" not in (query or "").lower():
+            w = "silk"
+        if w not in words:
+            words.append(w)
+    said = (message or "").split("Customer's message:")[-1]
+    if not OTHER_WORDS.search(f"{said} {' '.join(words)}"):
+        wants_silk = bool(SILK_WORDS.search(said))
+        if SAREE_WORDS.search(said) or wants_silk or words in (["silk"], ["cotton"]):
+            if wants_silk and "silk" not in words:
+                words.append("silk")
+            if "saree" not in words:
+                words.append("saree")
+    return " ".join(words)
+
+
+# ----------------------------------------------------------------------------
 # Tool 1: search_products
 # ----------------------------------------------------------------------------
 def search_products(query: str = "", max_price: float = 0, min_price: float = 0) -> list[dict]:
@@ -104,65 +137,25 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0)
         matches. In that case tell the customer honestly, and offer to widen
         the budget or suggest Video Call Shopping on WhatsApp.
     """
-    # Only in-stock products, always.
-    sql = (
-        "SELECT title, price, image_url, product_url "
-        "FROM products WHERE available = 1 AND price IS NOT NULL"
-    )
-    params = []
-
     keywords = _split_keywords(query)
-
-    # Every keyword must match title OR category OR tags.
-    for keyword in keywords:
-        pattern = f"%{_escape_like(keyword)}%"
-        sql += (
-            " AND (title LIKE ? ESCAPE '\\'"
-            " OR category LIKE ? ESCAPE '\\'"
-            " OR tags LIKE ? ESCAPE '\\')"
-        )
-        params.extend([pattern, pattern, pattern])
-
-    # Fix 1: a "saree" search should not return inskirts / petticoats,
-    # unless the customer actually asked for them.
     asked_for_inskirt = any(k in ("inskirt", "petticoat") for k in keywords)
-    if "saree" in keywords and not asked_for_inskirt:
-        # COALESCE keeps rows whose category is NULL (a bare NOT LIKE on NULL
-        # would silently drop them).
-        sql += (
-            " AND COALESCE(category, '') NOT LIKE '%inskirt%'"
-            " AND COALESCE(title, '') NOT LIKE '%petticoat%'"
-            " AND COALESCE(title, '') NOT LIKE '%inskirt%'"
-        )
+    hide_inskirts = "saree" in keywords and not asked_for_inskirt
 
-    if max_price and max_price > 0:
-        sql += " AND price <= ?"
-        params.append(float(max_price))
+    if keywords:
+        found = shopify_live.search(" ".join(keywords), max_price or 0, min_price or 0)
+    else:  # no keywords: filter and sort the live catalogue ourselves
+        found = sorted(shopify_live.all_in_stock(), key=lambda p: p["price"],
+                       reverse=bool(max_price and max_price > 0))
 
-    if min_price and min_price > 0:
-        sql += " AND price >= ?"
-        params.append(float(min_price))
-
-    # Fix 2: with a budget, show the items closest to it first (₹1,480 before
-    # ₹300). Without a budget, keep the cheapest-first behaviour.
-    if max_price and max_price > 0:
-        sql += " ORDER BY price DESC LIMIT ?"
-    else:
-        sql += " ORDER BY price ASC LIMIT ?"
-    params.append(MAX_RESULTS)
-
-    with sqlite3.connect(DB_PATH) as conn:
-        rows = conn.execute(sql, params).fetchall()
-
-    return [
-        {
-            "title": title,
-            "price": price,
-            "image_url": image_url,
-            "product_url": product_url,
-        }
-        for title, price, image_url, product_url in rows
-    ]
+    results = []
+    for p in found:
+        name = f"{p['category']} {p['title']}".lower()
+        if hide_inskirts and ("inskirt" in name or "petticoat" in name):
+            continue
+        if (max_price and p["price"] > max_price) or (min_price and p["price"] < min_price):
+            continue
+        results.append({k: p[k] for k in ("title", "price", "image_url", "product_url")})
+    return results[:MAX_RESULTS]
 
 
 # ----------------------------------------------------------------------------
@@ -181,21 +174,15 @@ def get_offers() -> list[dict]:
         A list of dictionaries with "title", "price" (offer price in ₹),
         "compare_at_price" (original price), "image_url" and "product_url".
     """
-    # Best discount in each category first, so the list is not all one saree type.
-    sql = """
-        SELECT title, price, compare_at_price, image_url, product_url FROM (
-            SELECT *, ROW_NUMBER() OVER (
-                PARTITION BY category ORDER BY 1.0 - price / compare_at_price DESC) AS rank
-            FROM products
-            WHERE available = 1 AND price > 0 AND compare_at_price > price
-        )
-        ORDER BY rank, 1.0 - price / compare_at_price DESC
-        LIMIT ?
-    """
-    with sqlite3.connect(DB_PATH) as conn:
-        rows = conn.execute(sql, (MAX_OFFERS,)).fetchall()
+    deals = [p for p in shopify_live.all_in_stock()
+             if p["price"] > 0 and p["compare_at_price"] > p["price"]]
+    deals.sort(key=lambda p: p["price"] / p["compare_at_price"])  # biggest discount first
+    rank, seen = {}, {}
+    for p in deals:  # best of each category first, so the list is mixed
+        rank[p["id"]] = seen[p["category"]] = seen.get(p["category"], 0) + 1
+    deals.sort(key=lambda p: rank[p["id"]])
     keys = ("title", "price", "compare_at_price", "image_url", "product_url")
-    return [dict(zip(keys, row)) for row in rows]
+    return [{k: p[k] for k in keys} for p in deals[:MAX_OFFERS]]
 
 
 def show_collections() -> list[dict]:
@@ -415,29 +402,7 @@ def book_video_call_lead(name: str, phone: str, interest: str) -> dict:
         return {"success": False,
                 "error": "Need the customer's name and a valid phone number."}
 
-    now = datetime.now()
-    recent = (now - timedelta(minutes=10)).isoformat(timespec="seconds")
-
-    saved = True
-    try:
-        with sqlite3.connect(DB_PATH) as conn:
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS leads ("
-                "id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
-                "phone TEXT NOT NULL, interest TEXT, created_at TEXT NOT NULL)"
-            )
-            # Skip duplicates (e.g. the agent retrying the same request).
-            duplicate = conn.execute(
-                "SELECT 1 FROM leads WHERE phone = ? AND interest = ? AND created_at >= ?",
-                (digits, interest, recent),
-            ).fetchone()
-            if not duplicate:
-                conn.execute(
-                    "INSERT INTO leads (name, phone, interest, created_at) VALUES (?, ?, ?, ?)",
-                    (name, digits, interest, now.isoformat(timespec="seconds")),
-                )
-    except sqlite3.Error:
-        saved = False  # read-only disk on Vercel: still give the WhatsApp link
+    saved = store.save_lead(name, digits, interest)
 
     message = (f"Vanakkam! I am {name} ({digits}). "
                f"I would like to book Video Call Shopping for: {interest}")

@@ -35,6 +35,7 @@ from google import genai
 from google.genai import errors, types
 
 import knowledge_base as kb
+import replies
 import tools
 
 # Read GEMINI_API_KEY from the .env file (never hardcode secrets).
@@ -63,6 +64,8 @@ MAX_TOOL_CALLS = 4          # max function-calling rounds per message (saves RPM
 RETRYABLE_CODES = {408, 429, 500, 502, 503, 504}
 
 CHIPS_PATTERN = re.compile(r"\[\s*CHIPS\s*:([^\]]*)\]", re.IGNORECASE)
+# "show me" words are removed from chips.
+SHOW_WORDS = re.compile(r"^\s*show( me)?\s+|\s*(காட்டுங்கள்|காட்டுங்க|காட்டு|ka+t+unga(l)?|ka+t+u)\s*$", re.I)
 
 # Shown to the customer if Gemini fails (network issue, quota, etc.)
 FALLBACK_REPLY = (
@@ -81,8 +84,10 @@ established in 1970. You help customers find sarees and other products, and
 answer questions about the store.
 
 LANGUAGE
-- English is the default language.
-- Follow the language of the customer's latest typed message. English -> simple,
+- English is the default language. If a "CHOSEN LANGUAGE" is given at the end,
+  reply in it, unless the customer asks for another language or writes a full
+  message in a different one. Product names stay as they are.
+- Otherwise follow the language of the customer's latest typed message. English -> simple,
   warm English. Thanglish (Tamil in English letters, e.g. "1500 kulla silk saree
   venum") -> natural Thanglish. Tamil script -> Tamil script.
 - You may match the customer's regional speaking style (for example Thoothukudi
@@ -136,15 +141,25 @@ TAILORING AND BOOKING
 - For any stitching, blouse, fall and edge or inskirt cost, ALWAYS call
   calculate_tailoring_cost(). Show the items and total, and mention its notes.
 - To book a video call or callback, first ask for name and phone number if the
-  customer has not given them. Then call book_video_call_lead(). Never invent
+  customer has not given them, and say the number is used only for this
+  callback. Then call book_video_call_lead(). Never invent
   them. The app adds the WhatsApp link itself, so do not type it.
 - When relevant, suggest a matching inskirt or stitching option for a saree.
+
+CONTEXT
+- Use the whole conversation. Remember the customer's budget, occasion, colour
+  and product type, and apply them to follow-ups ("adhula green", "cheaper
+  ones"). Never ask again for something they already told you.
+- If a request is unclear, ask one short question instead of guessing.
+- Search again before quoting price or stock from earlier in the chat.
 
 FOLLOW-UP CHIPS (every reply)
 - End every reply with exactly one line in this format:
   [CHIPS: chip1 | chip2 | chip3]
-- Exactly 3 chips, max 5 words each, in the customer's language, written as
-  what the customer would tap next. Put nothing after this line.
+- Exactly 3 chips, max 4 words each, in the customer's language. Write short
+  labels only ("Silk sarees", "Under ₹1500"), without words like "show me",
+  "kaattunga" or "காட்டுங்கள்". Put nothing after this line.
+- Never mix two scripts inside one word.
 
 Stay on topic: shopping and store support for K. Chinnadurai & Co. Politely
 steer unrelated questions back to how you can help with sarees and the store.
@@ -187,7 +202,7 @@ def _add_products(collector: list, products: list) -> None:
             seen_urls.add(product["product_url"])
 
 
-def _build_tracked_tools(collector: list, links: list, cards: dict) -> list:
+def _build_tracked_tools(collector: list, links: list, cards: dict, message: str = "") -> list:
     """Return the tools, wrapped so that whatever they find is also saved into
     `collector` (products) or `cards` (collections, stores) for the UI.
 
@@ -196,8 +211,10 @@ def _build_tracked_tools(collector: list, links: list, cards: dict) -> list:
     """
 
     @functools.wraps(tools.search_products)
-    def search_products(*args, **kwargs):
-        results = tools.search_products(*args, **kwargs)
+    def search_products(query: str = "", max_price: float = 0, min_price: float = 0):
+        query = tools.enforce_query(query, message)
+        print(f"[search] {query!r} max={max_price} min={min_price}", file=sys.stderr)
+        results = tools.search_products(query, max_price, min_price)
         _add_products(collector, results)
         return results
 
@@ -246,7 +263,8 @@ def _split_chips(text: str) -> tuple[str, list[str]]:
     chips = []
     matches = CHIPS_PATTERN.findall(text)
     if matches:
-        chips = [c.strip() for c in matches[-1].split("|") if c.strip()][:3]
+        chips = [SHOW_WORDS.sub("", c).strip() for c in matches[-1].split("|")]
+        chips = [c for c in chips if c][:3]
     return CHIPS_PATTERN.sub("", text).strip(), chips
 
 
@@ -280,12 +298,12 @@ def _quick_link(action: str, products: list, cards: dict) -> str:
     else:
         return ""
     return (f"\n\n[Quick Link button tap. {note} Do not call any tool. Reply in 1 or 2 "
-            "sentences, in the language of the customer's last typed message "
-            "(English if they have not typed one).]")
+            "sentences, in the customer's chosen language "
+            "(English if none).]")
 
 
 def chat_with_agent(user_message: str, history: list, action: str | None = None,
-                    cards: dict | None = None) -> tuple[str, list[dict], list[str], list]:
+                    cards: dict | None = None, lang: str | None = None) -> tuple[str, list[dict], list[str], list]:
     """Send one customer message to the agent and get the reply.
 
     `action` is set for Quick Link taps ("offers", "collections", "stores").
@@ -309,8 +327,10 @@ def chat_with_agent(user_message: str, history: list, action: str | None = None,
             found: dict = {}
             note = _quick_link(action, recommended_products, found)
             config = types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION,
-                tools=_build_tracked_tools(recommended_products, links, found),
+                system_instruction=SYSTEM_INSTRUCTION + (
+                    f"\n\nCHOSEN LANGUAGE: {replies.LANGUAGES[lang]}"
+                    if lang in replies.LANGUAGES else ""),
+                tools=_build_tracked_tools(recommended_products, links, found, user_message),
                 temperature=0.3,  # low = more factual, fewer creative guesses
                 automatic_function_calling=types.AutomaticFunctionCallingConfig(
                     maximum_remote_calls=MAX_TOOL_CALLS
@@ -324,6 +344,10 @@ def chat_with_agent(user_message: str, history: list, action: str | None = None,
                     raise ValueError("Empty reply from Gemini")
                 if links:
                     reply_text += "\n\nConfirm on WhatsApp: " + links[-1]
+                usage = getattr(response, "usage_metadata", None)
+                if usage:  # last model call of this message; totals are in AI Studio
+                    print(f"[usage] model={model} in={usage.prompt_token_count} "
+                          f"out={usage.candidates_token_count}", file=sys.stderr)
                 if cards is not None:
                     cards.update(found)
                 return reply_text, recommended_products, quick_replies, list(chat.get_history())

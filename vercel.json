@@ -4,6 +4,12 @@
     "app": { "root": ".", "framework": "fastapi", "entrypoint": "api:app" },
     "frontend": { "root": "frontend", "framework": "vite" }
   },
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "Content-Security-Policy",
+        "value": "frame-ancestors 'self' https://www.kchinnaduraiandco.com https://kchinnaduraiandco.com https://qbrxpa-wb.myshopify.com https://admin.shopify.com https://*.shopifypreview.com" }
+    ] }
+  ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": { "service": "app" } },
     { "source": "/(.*)", "destination": { "service": "frontend" } }
