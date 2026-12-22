@@ -1,1 +1,7 @@
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
+
+/* Store font */
+@theme {
+  --font-sans: 'Montserrat', 'Noto Sans Tamil', system-ui, sans-serif;
+}

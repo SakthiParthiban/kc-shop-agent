@@ -50,27 +50,6 @@ def _card(node: dict) -> dict:
     }
 
 
-def search(text: str, max_price: float = 0, min_price: float = 0) -> list[dict]:
-    """In-stock products. Highest price first when a budget is given, else lowest."""
-    filters = [{"available": True}]
-    price = {}
-    if max_price > 0:
-        price["max"] = float(max_price)
-    if min_price > 0:
-        price["min"] = float(min_price)
-    if price:
-        filters.append({"price": price})
-
-    data = _query("""
-      query($q: String!, $f: [ProductFilter!], $rev: Boolean) {
-        search(query: $q, types: PRODUCT, productFilters: $f, sortKey: PRICE,
-               reverse: $rev, unavailableProducts: HIDE, first: 25) {
-          nodes { ... on Product { ...P } }
-        }
-      }""", {"q": text, "f": filters, "rev": max_price > 0})
-    return [_card(n) for n in data["search"]["nodes"] if n]
-
-
 def by_ids(ids: list) -> dict:
     """{product_id: live card}. Deleted or unpublished products are left out."""
     gids = [f"gid://shopify/Product/{i}" for i in ids]
@@ -83,7 +62,7 @@ _all_cache = (0.0, [])
 
 
 def all_in_stock() -> list[dict]:
-    """Whole in-stock catalogue, cached for 60 seconds (used for offers)."""
+    """Whole in-stock catalogue, cached for 60 seconds (used for search and offers)."""
     global _all_cache
     if time.time() - _all_cache[0] < 60:
         return _all_cache[1]

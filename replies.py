@@ -10,9 +10,9 @@ LANGUAGES = {
 
 QUICK = {
     "en": {
-        "offers": "Here are our current offers. Which one do you like?",
-        "no_offers": "There are no offers right now. Shall I show sarees in your budget?",
-        "collections": "Here are our collections. Tap one to explore.",
+        "offers": "These offers are running now. Anything catch your eye?",
+        "no_offers": "No offers running just now. Tell me your budget and I’ll find some nice sarees for you?",
+        "collections": "Take a look at our collections. Tap whichever you like.",
         "stores": "Here are our showrooms. Tap for directions or to call.",
         "shipping": "Free shipping across India on orders above ₹1,000, and we ship worldwide. "
                     "COD is available below ₹5,000 (not for customised orders). "
@@ -34,9 +34,9 @@ QUICK = {
         "chips": ["சலுகைகள்", "₹1500-க்குள் பட்டு சேலை", "ஷோரூம் விவரம்"],
     },
     "tanglish": {
-        "offers": "Ippo irukka offers idho. Ungaluku edhu pudichirukku?",
-        "no_offers": "Ippo offers edhuvum illa. Unga budget-la sarees kaattava?",
-        "collections": "Namma collections idho. Paaka onna tap pannunga.",
+        "offers": "Ippo indha offers poitu irukku. Edhu pudichirukku nu sollunga.",
+        "no_offers": "Ippo offer edhuvum illa. Unga budget sollunga, nalla sarees eduthu kaatattuma?",
+        "collections": "Namma collections ellaam idhula irukku. Pudichadha tap panni paarunga.",
         "stores": "Namma showrooms idho. Directions illa call-ku tap pannunga.",
         "shipping": "₹1,000-ku mela order-ku India full-ah free shipping; worldwide-um anupparom. "
                     "₹5,000-ku keezha COD irukku (customised order-ku illa). "

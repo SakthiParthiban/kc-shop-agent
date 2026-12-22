@@ -101,6 +101,42 @@ def enforce_query(query: str, message: str) -> str:
 
 
 # ----------------------------------------------------------------------------
+# Strict matching: decided by title and category only. Never by description.
+# ----------------------------------------------------------------------------
+HALF_SAREE = r"half[\s-]*sar(ee|i)s?|\bd?h?aa?vani\b|\bvoni\b"
+NOT_A_SAREE = HALF_SAREE + r"|frock|inskirt|petticoat|skirt"
+
+# Product tags are not used: Shopify needs an access token to read them.
+# (words in the query, words the product must have, words it must not have)
+PRODUCT_TYPES = [
+    (r"inskirt|petticoat", r"inskirt|petticoat", None),
+    (HALF_SAREE, HALF_SAREE, r"frock|inskirt|petticoat"),
+    (r"frock", r"frock", None),
+    (r"watch(es)?", r"watch", None),
+    (r"backpacks?|\bbags?\b", r"backpack|\bbag", None),
+    (r"jewel\w*", r"jewel", None),
+    (r"sar(ee|i)s?", r"sar(ee|i)", NOT_A_SAREE),
+]
+FILLER_WORDS = {"wear", "dress", "collection", "new", "latest", "item", "product", "model"}
+SYNONYMS = {w: {"girl", "kid", "baby"} for w in ("kid", "girl", "baby", "children", "child")}
+
+
+def _matches(product: dict, keywords: list) -> bool:
+    """True only if the product is the asked type AND has every other word."""
+    name = f"{product['category']} {product['title']}".lower()
+    rest = " ".join(keywords)
+    for asked, must, must_not in PRODUCT_TYPES:
+        if re.search(asked, rest):
+            if not re.search(must, name) or (must_not and re.search(must_not, name)):
+                return False
+            rest = re.sub(rf"\w*(?:{asked})\w*", " ", rest)
+            break
+    words = set(_split_keywords(name))
+    return all(words & SYNONYMS.get(w, {w})
+               for w in rest.split() if w not in FILLER_WORDS)
+
+
+# ----------------------------------------------------------------------------
 # Tool 1: search_products
 # ----------------------------------------------------------------------------
 def search_products(query: str = "", max_price: float = 0, min_price: float = 0) -> list[dict]:
@@ -111,10 +147,10 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0)
     for products within a budget. NEVER invent products, prices or links:
     only recommend what this function returns.
 
-    How matching works: the query is split into keywords. Every keyword must
-    appear (case-insensitive) in the product title, category or tags.
-    Inskirts and petticoats are automatically hidden from "saree" searches,
-    unless the customer asked for them.
+    How matching works: the product type in the query (saree, half saree,
+    frock, inskirt, watch, bag, jewellery) must match the product, and every
+    other word must appear in its title or category. "saree" does not
+    include half sarees, frocks or inskirts.
 
     Sorting: if max_price is given, results are sorted by price HIGHEST first
     (closest to the customer's budget). Otherwise they are sorted LOWEST
@@ -138,24 +174,13 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0)
         the budget or suggest Video Call Shopping on WhatsApp.
     """
     keywords = _split_keywords(query)
-    asked_for_inskirt = any(k in ("inskirt", "petticoat") for k in keywords)
-    hide_inskirts = "saree" in keywords and not asked_for_inskirt
-
-    if keywords:
-        found = shopify_live.search(" ".join(keywords), max_price or 0, min_price or 0)
-    else:  # no keywords: filter and sort the live catalogue ourselves
-        found = sorted(shopify_live.all_in_stock(), key=lambda p: p["price"],
-                       reverse=bool(max_price and max_price > 0))
-
-    results = []
-    for p in found:
-        name = f"{p['category']} {p['title']}".lower()
-        if hide_inskirts and ("inskirt" in name or "petticoat" in name):
-            continue
-        if (max_price and p["price"] > max_price) or (min_price and p["price"] < min_price):
-            continue
-        results.append({k: p[k] for k in ("title", "price", "image_url", "product_url")})
-    return results[:MAX_RESULTS]
+    found = [p for p in shopify_live.all_in_stock()
+             if _matches(p, keywords)
+             and not (max_price and max_price > 0 and p["price"] > max_price)
+             and not (min_price and p["price"] < min_price)]
+    found.sort(key=lambda p: p["price"], reverse=bool(max_price and max_price > 0))
+    return [{k: p[k] for k in ("title", "price", "image_url", "product_url")}
+            for p in found[:MAX_RESULTS]]
 
 
 # ----------------------------------------------------------------------------
@@ -222,7 +247,7 @@ def get_company_info(topic: str) -> str:
 
     # A specific city -> return only that showroom.
     for showroom in kb.SHOWROOMS:
-        if showroom["city"].lower() in t:
+        if re.search(rf"\b{showroom['city'].lower()}\b", t):
             return kb.showroom_line(showroom)
 
     parts = []
