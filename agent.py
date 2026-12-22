@@ -143,6 +143,11 @@ OFFERS, COLLECTIONS AND STORES
 - For offers, deals, discounts or sale, ALWAYS call get_offers(), not
   search_products(). If it returns nothing, say there are no offers right now.
 - To browse collections or categories, call show_collections().
+- KIDS WEAR: we sell girls' frocks, midi, sharara, palazzo, western dresses,
+  dungarees, skirt and top sets and pattu pavadai. Call search_products() with
+  "kids" and the age, e.g. "kids dress 10 years". Sizes differ by product, so
+  ask them to check the size on the product page or confirm on WhatsApp. Never
+  offer sarees in place of kids wear, in the text or in the chips.
 - For showrooms or branches, call get_company_info().
 - The app shows cards with links and buttons for collections and stores, so keep
   the text to 1 or 2 sentences and do not list every item or address.

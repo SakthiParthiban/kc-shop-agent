@@ -79,6 +79,9 @@ OTHER_WORDS = re.compile(
     r"inskirt|petticoat|jewel|watch|bag|பாவாடை|சுடி|தாவணி|குழந்தை", re.I)
 
 
+BOY_WORDS = re.compile(r"\bboys?\b|\bson\b|\bpaiy?an|\bpayyan|பையன்|மகன்", re.I)
+
+
 def enforce_query(query: str, message: str) -> str:
     """'silk' for a customer who asked for silk sarees -> 'silk saree'."""
     words = []
@@ -90,6 +93,16 @@ def enforce_query(query: str, message: str) -> str:
         if w not in words:
             words.append(w)
     said = (message or "").split("Customer's message:")[-1]
+    # Keep "kids" and the age even if the AI dropped them from its query.
+    if re.search(r"\bkids?\b|\bchild|\bgirl|\bbaby|kuzhandh?ai|kulandh?ai|குழந்தை", said, re.I):
+        if not KIDS_WORDS & set(words):
+            words.append("kid")
+    # We stock girls' wear only, so never drop the fact that it is for a boy.
+    if BOY_WORDS.search(said) and "boy" not in words:
+        words.append("boy")
+    age = _age(said)
+    if 0 < age <= 14 and not _age(" ".join(words)):
+        words += [str(age), "year"]
     if not OTHER_WORDS.search(f"{said} {' '.join(words)}"):
         wants_silk = bool(SILK_WORDS.search(said))
         if SAREE_WORDS.search(said) or wants_silk or words in (["silk"], ["cotton"]):
@@ -137,6 +150,53 @@ def _matches(product: dict, keywords: list) -> bool:
 
 
 # ----------------------------------------------------------------------------
+# Kids wear: customers say "10 years kids birthday dress", but titles never
+# contain all those words. So kids searches are matched by section instead.
+# ----------------------------------------------------------------------------
+KIDS_WORDS = {"kid", "child", "children", "girl", "baby"}
+KIDS_ITEM = r"girl|\bkids?\b|frock|pavadai"
+NOT_CLOTHING = r"backpack|\bbag|watch|jewel|inskirt|petticoat"
+KIDS_TYPES = {
+    "frock": "frock", "midi": "midi", "sharara": "sharara", "western": "western",
+    "pavadai": "pavadai", "lehenga": "lehenga", "palazzo": "pala?zzo|plazzo",
+    "plazzo": "pala?zzo|plazzo", "dungaree": "dungar?ee", "skirt": "skirt",
+    "anarkali": "anarkali",
+}
+COLOURS = {"red", "pink", "blue", "green", "yellow", "purple", "white", "black",
+           "cream", "ivory", "wine", "maroon", "orange", "navy", "brown", "lavender",
+           "mustard", "teal", "olive"}
+PARTY = r"birthday|party|festive"
+
+
+def _age(query: str) -> int:
+    """'10 years old' / '10 vayasu' -> 10, otherwise 0."""
+    m = re.search(r"\b(\d{1,2})\s*-?\s*(?:years?|yrs?|vayas\w*|age)\b|\bage\s*(\d{1,2})\b",
+                  query or "", re.I)
+    return int(m.group(1) or m.group(2)) if m else 0
+
+
+def _search_kids(keywords: list, age: int, products: list) -> list:
+    types = [KIDS_TYPES[w] for w in keywords if w in KIDS_TYPES]
+    colours = [w for w in keywords if w in COLOURS]
+    found = []
+    for p in products:
+        name = f"{p['category']} {p['title']}".lower()
+        if p["category"].lower() == "half sarees":
+            continue  # adult free size, though the title says "Pavadai Davani"
+        if not re.search(KIDS_ITEM, name) or re.search(NOT_CLOTHING, name):
+            continue
+        if types and not any(re.search(t, name) for t in types):
+            continue
+        if colours and not any(re.search(rf"\b{c}\b", name) for c in colours):
+            continue
+        years = re.search(r"(\d+)\s*[–-]\s*(\d+)\s*years", name)
+        if age and years and not int(years.group(1)) <= age <= int(years.group(2)):
+            continue  # e.g. a 1-3 years baby frock for a 10 year old
+        found.append(p)
+    return found
+
+
+# ----------------------------------------------------------------------------
 # Tool 1: search_products
 # ----------------------------------------------------------------------------
 def search_products(query: str = "", max_price: float = 0, min_price: float = 0) -> list[dict]:
@@ -174,11 +234,31 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0)
         the budget or suggest Video Call Shopping on WhatsApp.
     """
     keywords = _split_keywords(query)
-    found = [p for p in shopify_live.all_in_stock()
-             if _matches(p, keywords)
-             and not (max_price and max_price > 0 and p["price"] > max_price)
+    age = _age(query)
+    catalog = shopify_live.all_in_stock()
+    kids = bool(KIDS_WORDS & set(keywords)) or 0 < age <= 14
+    # Sarees, bags, watches and jewellery have their own matching rules.
+    other = bool(re.search(r"sar(ee|i)|backpack|\bbag|watch|jewel", " ".join(keywords)))
+    if other and kids:
+        keywords = [w for w in keywords
+                    if w not in KIDS_WORDS and w not in ("year", "old", str(age))]
+        kids = False
+    if kids and "boy" not in keywords:
+        found = _search_kids(keywords, age, catalog)
+        if "baby" in keywords:
+            found = [p for p in found if "baby" in p["title"].lower()] or found
+    else:
+        found = [p for p in catalog if _matches(p, keywords)]
+    found = [p for p in found
+             if not (max_price and max_price > 0 and p["price"] > max_price)
              and not (min_price and p["price"] < min_price)]
     found.sort(key=lambda p: p["price"], reverse=bool(max_price and max_price > 0))
+    if kids:  # party wear first, and one per category before repeats
+        found.sort(key=lambda p: not re.search(PARTY, p["title"], re.I))
+        seen, rank = {}, {}
+        for p in found:
+            rank[p["id"]] = seen[p["category"]] = seen.get(p["category"], 0) + 1
+        found.sort(key=lambda p: rank[p["id"]])
     return [{k: p[k] for k in ("title", "price", "image_url", "product_url")}
             for p in found[:MAX_RESULTS]]
 
@@ -225,6 +305,11 @@ def show_collections() -> list[dict]:
 # ----------------------------------------------------------------------------
 # Tool 2: get_company_info
 # ----------------------------------------------------------------------------
+def _has(text: str, words: tuple) -> bool:
+    """Match only at the start of a word: "live" must not match "delivery"."""
+    return bool(re.search(rf"\b(?:{'|'.join(words)})", text))
+
+
 def get_company_info(topic: str) -> str:
     """Get verified information about K. Chinnadurai & Co.
 
@@ -252,11 +337,11 @@ def get_company_info(topic: str) -> str:
 
     parts = []
 
-    if any(w in t for w in ("ship", "deliver", "courier", "worldwide", "international")):
+    if _has(t, ("ship", "deliver", "courier", "worldwide", "international")):
         parts.append("Shipping: " + kb.shipping_text())
-    if any(w in t for w in ("cod", "cash")):
+    if _has(t, ("cod", "cash")):
         parts.append("COD: " + kb.cod_text())
-    if any(w in t for w in ("return", "exchange", "refund")):
+    if _has(t, ("return", "exchange", "refund")):
         parts.append("Returns: " + kb.returns_text())
     # A plain "policy" / "policies" question -> all policies together
     # (only when nothing more specific, like shipping or returns, matched).
@@ -267,13 +352,13 @@ def get_company_info(topic: str) -> str:
             "COD: " + kb.cod_text(),
             "Returns: " + kb.returns_text(),
         ])
-    if any(w in t for w in ("video", "live", "virtual")):
+    if _has(t, ("video", r"live\b", "virtual")):
         parts.append("Video Call Shopping: " + kb.video_call_text())
-    if any(w in t for w in ("contact", "email", "mail", "whatsapp", "phone", "call", "number", "support")):
+    if _has(t, ("contact", "email", "mail", "whatsapp", "phone", "call", "number", "support")):
         parts.append("Contact: " + kb.contact_text())
-    if not general_policy and any(w in t for w in ("showroom", "branch", "store", "shop", "address", "location", "visit", "kadai", "where")):
+    if not general_policy and _has(t, ("showroom", "branch", "store", r"shops?\b", "address", "location", "visit", "kadai", "where")):
         parts.append(kb.all_showrooms_text())
-    if any(w in t for w in ("brand", "history", "about", "founder", "founded", "story", "heritage", "tharathin", "since", "year")):
+    if _has(t, ("brand", "history", "about", "founder", "founded", "story", "heritage", "tharathin", "since", "year")):
         parts.append("About us: " + kb.brand_text())
 
     if parts:

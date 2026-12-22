@@ -32,10 +32,12 @@ POLICIES = {
     "shipping": {
         "free_shipping": "Free shipping across India on orders above ₹1,000.",
         "worldwide": "Worldwide shipping is available.",
+        "time": "Standard shipping takes 5–7 business days.",
     },
     "cod": {
         "available": "Cash on Delivery (COD) is available for orders below ₹5,000.",
         "exclusion": "COD is not available for customizable orders.",
+        "partial": "The website also shows: pay ₹199 now and the rest on delivery.",
     },
     "returns": {
         "window": "Easy returns and exchange are available up to 7 days.",
@@ -175,13 +177,13 @@ def brand_text() -> str:
 def shipping_text() -> str:
     """Shipping policy as plain text."""
     p = POLICIES["shipping"]
-    return f"{p['free_shipping']} {p['worldwide']}"
+    return f"{p['free_shipping']} {p['worldwide']} {p['time']}"
 
 
 def cod_text() -> str:
     """COD policy as plain text."""
     p = POLICIES["cod"]
-    return f"{p['available']} {p['exclusion']}"
+    return f"{p['available']} {p['exclusion']} {p['partial']}"
 
 
 def returns_text() -> str:

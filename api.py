@@ -10,6 +10,7 @@ Run:
 """
 
 import logging
+import re
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,7 +28,13 @@ app = FastAPI(title="K. Chinnadurai & Co AI Concierge")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+    "http://localhost:5173",
+    "http://127.0.0.1:9292",
+    "https://www.kchinnaduraiandco.com",
+    "https://kchinnaduraiandco.com",
+    "https://qbrxpa-wb.myshopify.com",
+],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -98,6 +105,18 @@ def within_limits(http: Request, session_id: str, kind: str) -> bool:
             and store.allow(f"{kind}:ip:{ip}", per_min * 4, 60)
             and store.allow(f"{kind}:ip:{ip}", per_day * 5, 86400)
             and store.allow("all", DAILY_CAP, 86400))
+
+
+# Typed messages and chips that only ask for offers. Handled like the Offers
+# button, so the answer never depends on the AI remembering to call a tool.
+OFFER_WORDS = re.compile(r"\boffers?\b|\bdeals?\b|\bdiscounts?\b|\bsale\b|சலுகை|ஆஃபர்", re.I)
+# If the message also names a product or a budget, the AI should handle it.
+DETAIL_WORDS = re.compile(r"saree|silk|cotton|kids?|girl|frock|dress|pavadai|lehenga|watch|bag|jewel|\d|சேலை", re.I)
+
+
+def is_offer_question(message: str) -> bool:
+    return (len(message) <= 60 and bool(OFFER_WORDS.search(message))
+            and not DETAIL_WORDS.search(message))
 
 
 class ChatRequest(BaseModel):
@@ -172,22 +191,23 @@ def chat(request: ChatRequest, http: Request):
 
     # A follow-up like "price enna?" needs to know which photo was sent.
     history, note = store.load_session(request.session_id)
-    if note and not request.action:
+    action = request.action or ("offers" if is_offer_question(message) else None)
+    if note and not action:
         message = f"{note}\nCustomer's message: {message}"
 
     try:
         # Button taps: fixed reply, no AI call. It is still added to the chat memory.
         lang = request.lang or "en"
-        if request.action in replies.QUICK["en"] and lang in replies.QUICK:
+        if action in replies.QUICK["en"] and lang in replies.QUICK:
             products, cards = [], {}
-            _quick_link(request.action, products, cards)
-            text, chips = replies.quick_text(lang, request.action, bool(products))
+            _quick_link(action, products, cards)
+            text, chips = replies.quick_text(lang, action, bool(products))
             history += [types.Content(role="user", parts=[types.Part(text=request.message)]),
                         types.Content(role="model", parts=[types.Part(text=text)])]
             store.save_session(request.session_id, trim_history(history), note)
             return ChatResponse(reply=text, products=products, quick_replies=chips, **cards)
         reply, products, quick_replies, cards = run_agent(
-            message, request.session_id, history, request.action, request.lang)
+            message, request.session_id, history, action, request.lang)
     except Exception:  # missing API key, bug, anything: never show a raw error
         log.exception("chat failed")  # full error goes to the Vercel logs
         return busy_response()

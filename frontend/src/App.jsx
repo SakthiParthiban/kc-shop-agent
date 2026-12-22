@@ -7,6 +7,7 @@ import {
 const API_URL = import.meta.env.DEV ? 'http://localhost:8000/api/chat' : '/api/chat'
 
 const EMBED = new URLSearchParams(window.location.search).has('embed')
+const PAGE = EMBED && new URLSearchParams(window.location.search).has('page') // dedicated page: always open, fills the page
 const LINK_TARGET = EMBED ? '_top' : '_blank' // store pages open in the same tab
 const LOGO = '/logo.ico' // copy of the theme's favicon, in frontend/public
 const SAVE_KEY = 'kc-chat-v2' // new key: drops chats saved with the old flow
@@ -337,7 +338,7 @@ function Message({ message, onVote, chips, onChip }) {
 
 export default function App() {
   const [saved] = useState(loadSaved)
-  const [open, setOpen] = useState(() => Boolean(saved?.open))
+  const [open, setOpen] = useState(() => PAGE || Boolean(saved?.open))
   const [messages, setMessages] = useState(() => saved?.messages ?? [])
   const [input, setInput] = useState('')
   const [lang, setLang] = useState(() => saved?.lang ?? null)
@@ -355,7 +356,7 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
-        at: Date.now(), open, lang, session: sessionId.current,
+        at: Date.now(), open: PAGE ? Boolean(saved?.open) : open, lang, session: sessionId.current,
         messages: messages.slice(-30).map((m) => ({ ...m, image: undefined })),
       }))
     } catch { /* storage blocked: the chat just starts fresh */ }
@@ -375,7 +376,7 @@ export default function App() {
 
   // Tell the Shopify page to resize the iframe.
   useEffect(() => {
-    if (EMBED) window.parent.postMessage({ type: 'kc-chat', open, teaser: !open && teaser, ...TEASER_SIZE }, '*')
+    if (EMBED && !PAGE) window.parent.postMessage({ type: 'kc-chat', open, teaser: !open && teaser, ...TEASER_SIZE }, '*')
   }, [open, teaser])
 
   function hideTeaser() {
@@ -536,7 +537,7 @@ export default function App() {
     setInput('')
     removePending()
     setLoading(false)
-    setOpen(false)
+    if (!PAGE) setOpen(false) // on the page, Close just starts a new chat
   }
 
   const chips = !loading ? messages.at(-1)?.chips : null
@@ -551,7 +552,7 @@ export default function App() {
         <section aria-label="Customer Support chat"
           onPaste={handlePaste} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
           className={`fixed flex flex-col overflow-hidden rounded-[22px] bg-[#FAF9F6] shadow-[0_10px_40px_rgba(120,0,50,0.18)] ${EMBED
-            ? 'inset-x-2 top-2 bottom-[74px]'
+            ? (PAGE ? 'inset-2' : 'inset-x-2 top-2 bottom-[74px]')
             : 'right-3 bottom-[84px] h-[586px] max-h-[calc(100dvh-96px)] w-[400px] max-w-[calc(100vw-24px)] sm:right-[59px] sm:bottom-[79px]'}`}>
           {dragging && (
             <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-[#D7116A] bg-[#FAF9F6]/95 text-[#B00E58]">
@@ -575,7 +576,7 @@ export default function App() {
               <p className="text-[11px] text-white/90">Ask us anything, we're here to help!</p>
             </div>
             <div className="absolute top-3 right-4 flex gap-3">
-              <button type="button" aria-label="Minimize chat" onClick={() => setOpen(false)} className="cursor-pointer"><Minus className="size-5" /></button>
+              {!PAGE && <button type="button" aria-label="Minimize chat" onClick={() => setOpen(false)} className="cursor-pointer"><Minus className="size-5" /></button>}
               <button type="button" aria-label="Close chat" onClick={closeChat} className="cursor-pointer"><X className="size-5" /></button>
             </div>
           </header>
@@ -654,7 +655,7 @@ export default function App() {
         </section>
       )}
 
-      {!open && teaser && (
+      {!PAGE && !open && teaser && (
         <div className={`fixed flex items-center gap-2 rounded-2xl bg-[#CE0570] py-2 pr-2.5 pl-3.5 text-sm font-medium text-white shadow-[0_2px_6px_rgba(0,0,0,0.25)] ${EMBED ? 'right-[11px] bottom-[82px]' : 'right-[18px] bottom-[100px]'}`}>
           <button type="button" onClick={() => setOpen(true)} className="cursor-pointer whitespace-nowrap">How can I help you?</button>
           <button type="button" aria-label="Dismiss" onClick={hideTeaser} className="cursor-pointer text-white/90 hover:text-white"><X className="size-4" /></button>
@@ -662,11 +663,11 @@ export default function App() {
         </div>
       )}
 
-      <button type="button" aria-label={open ? 'Minimize chat' : 'Open chat'} onClick={() => setOpen(!open)}
+      {!PAGE && <button type="button" aria-label={open ? 'Minimize chat' : 'Open chat'} onClick={() => setOpen(!open)}
         style={{ width: LAUNCHER_SIZE, height: LAUNCHER_SIZE }}
         className={`fixed cursor-pointer overflow-hidden rounded-full border-2 border-white bg-[#EFEEE9] shadow-[0_2px_6px_rgba(0,0,0,0.3)] transition hover:scale-105 ${EMBED ? 'right-[11px] bottom-[11px]' : 'right-[18px] bottom-[28px]'}`}>
         <img src={LAUNCHER_SRC} alt="" className="size-full object-cover" />
-      </button>
+      </button>}
     </main>
   )
 }
