@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from google.genai import types
 from pydantic import BaseModel, Field
 
+import admin
 import replies
 import store
 import visual_search
@@ -26,6 +27,8 @@ log = logging.getLogger("api")
 
 app = FastAPI(title="K. Chinnadurai & Co AI Concierge")
 
+app.include_router(admin.router)
+app.add_middleware(admin.ChatLogger)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

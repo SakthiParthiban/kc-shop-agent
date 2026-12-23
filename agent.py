@@ -34,6 +34,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
 
+import admin
 import knowledge_base as kb
 import replies
 import tools
@@ -352,7 +353,8 @@ def chat_with_agent(user_message: str, history: list, action: str | None = None,
             config = types.GenerateContentConfig(
                 system_instruction=SYSTEM_INSTRUCTION + (
                     f"\n\nCHOSEN LANGUAGE: {replies.LANGUAGES[lang]}"
-                    if lang in replies.LANGUAGES else ""),
+                    if lang in replies.LANGUAGES else "")
+                + admin.agent_extra_instructions(),
                 tools=_build_tracked_tools(recommended_products, links, found, user_message),
                 temperature=0.3,  # low = more factual, fewer creative guesses
                 automatic_function_calling=types.AutomaticFunctionCallingConfig(
