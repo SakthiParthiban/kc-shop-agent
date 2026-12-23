@@ -29,12 +29,15 @@ app = FastAPI(title="K. Chinnadurai & Co AI Concierge")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-    "http://localhost:5173",
-    "http://127.0.0.1:9292",
-    "https://www.kchinnaduraiandco.com",
-    "https://kchinnaduraiandco.com",
-    "https://qbrxpa-wb.myshopify.com",
-],
+        "http://localhost:5173",
+        "http://127.0.0.1:9292",
+        "http://localhost:9292",
+        "https://www.kchinnaduraiandco.com",
+        "https://kchinnaduraiandco.com",
+        "https://qbrxpa-wb.myshopify.com",
+    ],
+    # draft/preview themes run on random subdomains like ym6yd5...shopifypreview.com
+    allow_origin_regex=r"https://[a-z0-9-]+\.(shopifypreview|myshopify)\.com",
     allow_methods=["*"],
     allow_headers=["*"],
 )
