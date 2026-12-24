@@ -47,6 +47,15 @@ QUICK = {
     },
 }
 
+TRACK = {
+    "en": "Sure, let me check your order. Please enter your order number and the last 4 digits "
+          "of the phone number on the order. These are used only to find your order.",
+    "ta": "சரி, உங்கள் ஆர்டரைப் பார்க்கிறேன். ஆர்டர் எண்ணையும், ஆர்டரில் உள்ள போன் நம்பரின் "
+          "கடைசி 4 இலக்கங்களையும் கொடுங்கள். இவை உங்கள் ஆர்டரைக் கண்டுபிடிக்க மட்டுமே பயன்படும்.",
+    "tanglish": "Sure, order-ah paakalaam. Order number-um, order-la kudutha phone number-oda last 4 "
+                "digits-um kudunga. Idhu unga order-ah kandupidikka mattum dhaan.",
+}
+
 PHOTO = {
     "ta": {"exact": "கிடைத்துவிட்டது! இதே மாதிரி பொருட்கள் இதோ.",
            "similar": "அதே பொருள் கிடைக்கவில்லை; ஸ்டாக்கில் உள்ள நெருங்கிய மாடல்கள் இதோ.",

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowUpRight, CheckCheck, ChevronLeft, ChevronRight, Headset, ImagePlus, Minus,
+  ArrowUpRight, CheckCheck, ChevronLeft, ChevronRight, Headset, ImagePlus, Minus, Package,
   ShieldCheck, Sparkle, Store, Tag, Truck, User, X, ThumbsDown, ThumbsUp,
 } from 'lucide-react'
 
 const API_URL = import.meta.env.DEV ? 'http://localhost:8000/api/chat' : '/api/chat'
+const ORDER_URL = API_URL.replace(/chat$/, 'order-status')
 
 const EMBED = new URLSearchParams(window.location.search).has('embed')
 const PAGE = EMBED && new URLSearchParams(window.location.search).has('page') // dedicated page: always open, fills the page
@@ -52,6 +53,7 @@ const QUICK_LINKS = [
   { label: 'Video Call Shopping', icon: Headset, url: VIDEO_CALL_URL },
   { label: 'Search by Photo', icon: ImagePlus, action: 'photo' },
   { label: 'Our Showrooms', icon: Store, message: 'Show me your showrooms', action: 'stores' },
+  { label: 'Track My Order', icon: Package, message: 'Track my order', action: 'track', wide: true },
 ]
 
 const now = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -76,8 +78,8 @@ const LANG_BUTTON = 'cursor-pointer rounded-md border border-[#D7116A] bg-white 
 // Quick link labels. Only English and Tamil are translated; other languages show English.
 // First item is the heading, then the labels in QUICK_LINKS order.
 const LABELS = {
-  en: ['Quick Links', 'Browse Collections', 'Shipping Info', 'Offers & Deals', 'Video Call Shopping', 'Search by Photo', 'Our Showrooms'],
-  ta: ['விரைவு இணைப்புகள்', 'கலெக்ஷன்கள்', 'டெலிவரி விவரம்', 'சலுகைகள்', 'வீடியோ கால் ஷாப்பிங்', 'போட்டோ தேடல்', 'ஷோரூம்கள்'],
+  en: ['Quick Links', 'Browse Collections', 'Shipping Info', 'Offers & Deals', 'Video Call Shopping', 'Search by Photo', 'Our Showrooms', 'Track My Order'],
+  ta: ['விரைவு இணைப்புகள்', 'கலெக்ஷன்கள்', 'டெலிவரி விவரம்', 'சலுகைகள்', 'வீடியோ கால் ஷாப்பிங்', 'போட்டோ தேடல்', 'ஷோரூம்கள்', 'ஆர்டர் நிலை'],
 }
 
 const isWebUrl = (url) => /^https?:\/\//i.test(url || '')
@@ -253,9 +255,9 @@ function QuickLinks({ onSelect, disabled, lang }) {
         <Sparkle className="size-3.5 fill-current" /> {heading}
       </h2>
       <div className="grid grid-cols-2 gap-1.5">
-        {QUICK_LINKS.map(({ label, icon: Icon, message, action, url }, i) => (
+        {QUICK_LINKS.map(({ label, icon: Icon, message, action, url, wide }, i) => (
           <button key={label} type="button" disabled={disabled} onClick={() => (url ? window.open(url, LINK_TARGET) : onSelect(lang === 'ta' ? labels[i] : message, action))}
-            className="flex min-h-[34px] min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-[#DCDBD5] bg-[#FFFFFF] pr-1 pl-2 text-left text-[#2E1F1F] transition hover:border-[#D7116A] hover:bg-white disabled:opacity-50">
+            className={`${wide ? 'col-span-2 ' : ''}flex min-h-[34px] min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-[#DCDBD5] bg-[#FFFFFF] pr-1 pl-2 text-left text-[#2E1F1F] transition hover:border-[#D7116A] hover:bg-white disabled:opacity-50`}>
             <Icon className="size-4 shrink-0 text-[#D7116A]" strokeWidth={2.2} />
             <span className="min-w-0 flex-1 text-[10.5px] leading-tight font-medium tracking-tight">{labels[i] ?? label}</span>
             <ChevronRight className="size-3.5 shrink-0 text-[#B00E58]" />
@@ -266,7 +268,115 @@ function QuickLinks({ onSelect, disabled, lang }) {
   )
 }
 
-function Message({ message, onVote, chips, onChip }) {
+
+// "Track my order" form. The order number and phone go straight to /api/order-status
+// (not to the AI chat) and are never saved in the browser.
+const TRACK_TEXT = {
+  en: { order: 'Order number (e.g. 1234)', phone: 'Phone last 4 digits', go: 'Check status', busy: 'Checking...',
+        missing: 'Please enter the order number and 4 digits.',
+        notFound: 'I could not match these details. Please check the order number and the phone number used for the order, or WhatsApp us on +91 94882 02320.',
+        limited: 'Too many tries. Please wait a little, or WhatsApp us on +91 94882 02320.',
+        down: 'Order status is not available right now. Please WhatsApp us on +91 94882 02320.',
+        steps: ['Confirmed', 'Shipped', 'Out for delivery', 'Delivered'],
+        stages: { cancelled: 'This order is cancelled.', returned: 'This order was returned.', partial: 'Part of your order has shipped.', placed: 'Your order is confirmed and being prepared.', shipped: 'Your order has shipped.', out_for_delivery: 'Your order is out for delivery.', delivered: 'Your order was delivered.' },
+        payment: 'Payment', track: 'Track parcel', est: 'Expected delivery', again: 'Check another order' },
+  ta: { order: 'ஆர்டர் எண் (எ.கா. 1234)', phone: 'போன் கடைசி 4 இலக்கம்', go: 'நிலை பார்க்க', busy: 'பார்க்கிறேன்...',
+        missing: 'ஆர்டர் எண் மற்றும் 4 இலக்கங்களை உள்ளிடுங்கள்.',
+        notFound: 'இந்த விவரங்கள் பொருந்தவில்லை. ஆர்டர் எண்ணையும் ஆர்டரில் கொடுத்த போன் நம்பரையும் சரிபார்க்கவும், அல்லது WhatsApp: +91 94882 02320.',
+        limited: 'அதிக முயற்சிகள். சிறிது நேரம் கழித்து முயலவும், அல்லது WhatsApp: +91 94882 02320.',
+        down: 'ஆர்டர் நிலை இப்போது கிடைக்கவில்லை. WhatsApp: +91 94882 02320.',
+        steps: ['உறுதி', 'அனுப்பப்பட்டது', 'டெலிவரிக்கு வெளியே', 'டெலிவரி ஆனது'],
+        stages: { cancelled: 'இந்த ஆர்டர் ரத்து செய்யப்பட்டது.', returned: 'இந்த ஆர்டர் திரும்பப் பெறப்பட்டது.', partial: 'உங்கள் ஆர்டரின் ஒரு பகுதி அனுப்பப்பட்டது.', placed: 'உங்கள் ஆர்டர் உறுதியாகி தயாராகிறது.', shipped: 'உங்கள் ஆர்டர் அனுப்பப்பட்டது.', out_for_delivery: 'உங்கள் ஆர்டர் டெலிவரிக்கு வந்துகொண்டிருக்கிறது.', delivered: 'உங்கள் ஆர்டர் டெலிவரி ஆனது.' },
+        payment: 'பணம்', track: 'பார்சல் டிராக் செய்ய', est: 'எதிர்பார்க்கும் டெலிவரி', again: 'வேறு ஆர்டர் பார்க்க' },
+  tanglish: { order: 'Order number (e.g. 1234)', phone: 'Phone last 4 digits', go: 'Status paaru', busy: 'Paakkuren...',
+        missing: 'Order number-um 4 digits-um kudunga.',
+        notFound: 'Indha details match aagala. Order number-um, order-la kudutha phone number-um check pannunga, illa WhatsApp: +91 94882 02320.',
+        limited: 'Neraya muraiyi try pannitteenga. Konjam neram kazhichu try pannunga, illa WhatsApp: +91 94882 02320.',
+        down: 'Order status ippo kedaikkala. WhatsApp pannunga: +91 94882 02320.',
+        steps: ['Confirmed', 'Shipped', 'Out for delivery', 'Delivered'],
+        stages: { cancelled: 'Indha order cancel aagiduchu.', returned: 'Indha order return aagiduchu.', partial: 'Unga order-la oru paguthi anuppiyaachu.', placed: 'Unga order confirm aagi ready aagittu irukku.', shipped: 'Unga order anuppiyaachu.', out_for_delivery: 'Unga order delivery-ku vandhuttu irukku.', delivered: 'Unga order delivery aagiduchu.' },
+        payment: 'Payment', track: 'Parcel track pannunga', est: 'Expected delivery', again: 'Innoru order paaru' },
+}
+const STAGE_STEP = { placed: 0, partial: 1, shipped: 1, out_for_delivery: 2, delivered: 3 }
+
+function OrderTrack({ lang }) {
+  const t = TRACK_TEXT[lang] ?? TRACK_TEXT.en
+  const [order, setOrder] = useState('')
+  const [phone, setPhone] = useState('')
+  const [state, setState] = useState({ busy: false, error: '', result: null })
+
+  async function submit(e) {
+    e.preventDefault()
+    if (state.busy) return
+    if (!order.replace(/\D/g, '') || phone.replace(/\D/g, '').length < 4) return setState({ busy: false, error: t.missing, result: null })
+    setState({ busy: true, error: '', result: null })
+    try {
+      const res = await fetch(ORDER_URL, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order_number: order, phone: phone.replace(/\D/g, '').slice(-4) }),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      if (data.status === 'ok') setState({ busy: false, error: '', result: data.order })
+      else setState({ busy: false, result: null, error: data.status === 'not_found' ? t.notFound : data.status === 'limited' ? t.limited : t.down })
+    } catch {
+      setState({ busy: false, result: null, error: t.down })
+    }
+    setPhone('') // do not keep the phone digits on screen
+  }
+
+  const r = state.result
+  const field = 'min-w-0 flex-1 rounded-md border border-[#DCDBD5] bg-white px-3 py-2 text-sm text-[#2E1F1F] outline-none focus:border-[#D7116A]'
+  if (r) {
+    const step = STAGE_STEP[r.stage]
+    return (
+      <section className="ml-0 sm:ml-9 rounded-2xl border border-[#DCDBD5] bg-white p-3 text-sm text-[#2E1F1F]">
+        <p className="font-bold text-[#B00E58]">{r.name}</p>
+        <p className={`mt-1 font-medium ${r.stage === 'cancelled' || r.stage === 'returned' ? 'text-[#B3261E]' : ''}`}>{t.stages[r.stage]}</p>
+        {step !== undefined && (
+          <ol className="mt-3 grid grid-cols-4 gap-1 text-center text-[10px] leading-tight">
+            {t.steps.map((label, i) => (
+              <li key={label}>
+                <span className={`mx-auto mb-1 block h-1.5 rounded-full ${i <= step ? 'bg-[#CE0570]' : 'bg-[#E6E4DE]'}`} />
+                <span className={i <= step ? 'font-semibold text-[#B00E58]' : 'text-[#6B4A57]'}>{label}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <ul className="mt-3 space-y-0.5 text-xs text-[#5C3A48]">
+          {r.items.map((i) => <li key={i.title}>{i.qty} × {i.title}</li>)}
+        </ul>
+        <p className="mt-2 text-xs text-[#5C3A48]">{t.payment}: {r.payment}</p>
+        {r.estimated_delivery && r.stage !== 'delivered' && r.stage !== 'cancelled' && (
+          <p className="text-xs text-[#5C3A48]">{t.est}: {new Date(r.estimated_delivery).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+        )}
+        {r.tracking.map((tr) => (
+          <p key={tr.number} className="mt-1 text-xs">
+            {tr.company} {tr.number}{' '}
+            {isWebUrl(tr.url) && <a href={tr.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#CE0570] underline">{t.track} ↗</a>}
+          </p>
+        ))}
+        <button type="button" onClick={() => setState({ busy: false, error: '', result: null })}
+          className="mt-3 cursor-pointer text-xs font-semibold text-[#B00E58] underline">{t.again}</button>
+      </section>
+    )
+  }
+  return (
+    <form onSubmit={submit} className="ml-0 sm:ml-9 space-y-2 rounded-2xl border border-[#DCDBD5] bg-[#F5F4F0] p-3">
+      <div className="flex gap-2">
+        <input value={order} onChange={(e) => setOrder(e.target.value)} maxLength={20} inputMode="numeric" placeholder={t.order} aria-label={t.order} className={field} />
+        <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={12} inputMode="numeric" autoComplete="off" placeholder={t.phone} aria-label={t.phone} className={`${field} max-w-[42%]`} />
+      </div>
+      {state.error && <p role="alert" className="text-xs text-[#B3261E]">{state.error}</p>}
+      <button type="submit" disabled={state.busy}
+        className="w-full cursor-pointer rounded-md bg-[#D7116A] py-2 text-sm font-semibold text-white hover:bg-[#A80852] disabled:opacity-60">
+        {state.busy ? t.busy : t.go}
+      </button>
+    </form>
+  )
+}
+
+function Message({ message, onVote, chips, onChip, lang }) {
   if (message.role === 'user') {
     return (
       <div className="flex justify-end gap-2">
@@ -305,6 +415,7 @@ function Message({ message, onVote, chips, onChip }) {
           {message.products.map((p) => <ProductCard key={p.product_url} product={p} />)}
         </Carousel>
       )}
+      {message.orderForm && <OrderTrack lang={lang} />}
       {message.collections?.length > 0 && <CollectionLinks collections={message.collections} />}
       {message.stores?.length > 0 && (
         <Carousel>
@@ -412,7 +523,7 @@ export default function App() {
       if (session !== sessionId.current) return // chat was closed meanwhile
       add({
         role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,
-        collections: data.collections, stores: data.stores, fromApi: true,
+        collections: data.collections, stores: data.stores, orderForm: data.order_form, fromApi: true,
       })
     } catch {
       if (session !== sessionId.current) return
@@ -584,7 +695,7 @@ export default function App() {
           <div ref={scrollRef} aria-live="polite" className="relative flex-1 space-y-3 overflow-y-auto px-4 pt-5 pb-2 [scrollbar-width:thin]">
             {messages.map((m, i) => (
               <div key={m.id} data-last-user={m.id === lastUserId ? '' : undefined} className="space-y-3">
-                <Message message={m} onVote={vote} chips={i === messages.length - 1 ? chips : null}
+                <Message message={m} lang={lang} onVote={vote} chips={i === messages.length - 1 ? chips : null}
                   onChip={(chip) => (chip === 'Video Call Shopping' ? window.open(VIDEO_CALL_URL, LINK_TARGET) : send(chip))} />
                 {m.askLang && !lang && (
                   <div className="ml-[52px] flex flex-wrap gap-1.5">

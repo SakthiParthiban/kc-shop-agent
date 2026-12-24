@@ -18,6 +18,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 import admin
+import orders
 import replies
 import store
 import visual_search
@@ -125,6 +126,18 @@ def is_offer_question(message: str) -> bool:
             and not DETAIL_WORDS.search(message))
 
 
+# "Where is my order?" in any form: show the order form (no AI call, and the
+# order number / phone are typed into the form, never into the AI chat).
+TRACK_WORDS = re.compile(
+    r"track|order\s*status|(where|status|enga|eppo|when).{0,25}(order|parcel|courier)"
+    r"|(order|parcel|courier).{0,25}(status|enga|eppo|varum|vanthucha|reach|delivered|late)"
+    r"|ஆர்டர்.{0,20}(நிலை|எங்கே|எப்போ)", re.I)
+
+
+def is_track_question(message: str) -> bool:
+    return len(message) <= 80 and bool(TRACK_WORDS.search(message))
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     session_id: str = Field(min_length=1, max_length=100)
@@ -138,6 +151,7 @@ class ChatResponse(BaseModel):
     quick_replies: list[str]
     collections: list = []
     stores: list = []
+    order_form: bool = False  # the chat shows the "Track my order" form
 
 
 def describe_match(result: dict) -> str:
@@ -179,6 +193,33 @@ def feedback(vote: Feedback, http: Request):
     return {"saved": store.save_feedback(**vote.model_dump())}
 
 
+class OrderLookup(BaseModel):
+    order_number: str = Field(min_length=1, max_length=20)
+    phone: str = Field(min_length=4, max_length=20)  # last 4 digits (a full number also works)
+
+
+def _client_ip(http: Request) -> str:
+    forwarded = http.headers.get("x-real-ip") or http.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (http.client.host if http.client else "unknown")
+
+
+@app.post("/api/order-status")
+def order_status(body: OrderLookup, http: Request):
+    """Order status for the "Track my order" form. Not logged, not sent to the AI.
+
+    A wrong order number and a wrong phone give the same answer, so nobody can
+    use this to find out which order numbers exist."""
+    number = re.sub(r"\D", "", body.order_number)
+    ip = _client_ip(http)
+    if not number or not (
+            store.allow(f"track:ip:{ip}", 6, 60) and store.allow(f"track:ip:{ip}", 40, 86400)
+            and store.allow(f"track:order:{number}", 10, 3600)):
+        return {"status": "limited"}
+    if not orders.configured():
+        return {"status": "unavailable"}
+    return orders.lookup(number, body.phone)
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "database": store.db() is not None}
@@ -194,6 +235,12 @@ def chat(request: ChatRequest, http: Request):
 
     if not within_limits(http, request.session_id, "chat"):
         return busy_response(LIMIT_REPLY)
+
+    if request.action == "track" or (not request.action and is_track_question(message)):
+        lang = request.lang or "en"
+        chips = replies.QUICK.get(lang, replies.QUICK["en"])["chips"]
+        return ChatResponse(reply=replies.TRACK.get(lang, replies.TRACK["en"]), products=[],
+                            quick_replies=chips, order_form=True)
 
     # A follow-up like "price enna?" needs to know which photo was sent.
     history, note = store.load_session(request.session_id)
