@@ -10,6 +10,7 @@ Run:
 """
 
 import logging
+import os
 import re
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -46,7 +47,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-MAX_HISTORY_ITEMS = 30   # old messages are trimmed (fewer tokens, faster reply)
+MAX_HISTORY_ITEMS = 12   # old messages are trimmed (fewer tokens, faster reply). A search
+                         # turn is ~4 items (message, tool call, tool result, answer).
 
 BUSY_REPLY = (
     "Sorry, our assistant is a little busy right now. Please send your message "
@@ -95,23 +97,55 @@ def trim_history(history: list) -> list:
     return []  # no safe start found: begin a fresh chat rather than break it
 
 
-LIMIT_REPLY = (
-    "You have sent many messages in a short time. Please wait a little and try "
-    "again, or message us on WhatsApp at +91 94882 02320."
-)
-DAILY_CAP = 3000  # all customers together; protects the AI bill
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(0, int(os.getenv(name, default)))
+    except ValueError:
+        return default
+
+
+# All customers together. Only AI work counts (typed AI chats and photo searches);
+# button taps, offers and "track my order" never touch these. Set in .env / Vercel.
+DAILY_CAP = _env_int("DAILY_CAP", 3000)    # AI messages per day (UTC day)
+HOURLY_CAP = _env_int("HOURLY_CAP", 400)   # AI messages per hour; stops a bot burning the daily cap
+
+# (per minute, per day). IP limits are looser: many mobile customers share one IP address.
+LIMITS = {
+    "chat":  {"session": (10, 60), "ip": (40, 300)},
+    "photo": {"session": (3, 5),   "ip": (12, 50)},
+}
+
+
+def limited_response(kind: str, lang: str | None) -> "ChatResponse":
+    """A normal 200 reply (never a 429) with a way to reach the team.
+    kind: "user" = this customer sent too much, "busy" = the shared AI caps are used up."""
+    texts = replies.LIMITED[kind]
+    return ChatResponse(reply=texts.get(lang or "en", texts["en"]), products=[],
+                        quick_replies=replies.LIMITED_CHIPS)
+
+
+def client_ip(http: Request) -> str:
+    forwarded = http.headers.get("x-real-ip") or http.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (http.client.host if http.client else "unknown")
 
 
 def within_limits(http: Request, session_id: str, kind: str) -> bool:
-    forwarded = http.headers.get("x-real-ip") or http.headers.get("x-forwarded-for", "")
-    ip = forwarded.split(",")[0].strip() or (http.client.host if http.client else "unknown")
-    per_min, per_day = (10, 60) if kind == "chat" else (3, 10)
-    # IP limits are looser: many mobile customers share one IP address.
-    return (store.allow(f"{kind}:s:{session_id}", per_min, 60)
-            and store.allow(f"{kind}:s:{session_id}", per_day, 86400)
-            and store.allow(f"{kind}:ip:{ip}", per_min * 4, 60)
-            and store.allow(f"{kind}:ip:{ip}", per_day * 5, 86400)
-            and store.allow("all", DAILY_CAP, 86400))
+    """Per customer limits (session and IP). Free for button taps too, but these
+    never count toward the shared AI caps. See ai_capacity_left()."""
+    ip = client_ip(http)
+    (s_min, s_day), (i_min, i_day) = LIMITS[kind]["session"], LIMITS[kind]["ip"]
+    return (store.allow(f"{kind}:s:{session_id}", s_min, 60)
+            and store.allow(f"{kind}:s:{session_id}", s_day, 86400)
+            and store.allow(f"{kind}:ip:{ip}", i_min, 60)
+            and store.allow(f"{kind}:ip:{ip}", i_day, 86400))
+
+
+def ai_capacity_left() -> bool:
+    """Count one AI message against the hourly and daily caps. Call right before an
+    AI call only. The hourly cap is checked first, so a blocked request never uses up
+    the daily cap. A cap of 0 turns that cap off."""
+    return ((not HOURLY_CAP or store.allow("ai", HOURLY_CAP, 3600))
+            and (not DAILY_CAP or store.allow("ai", DAILY_CAP, 86400)))
 
 
 # Typed messages and chips that only ask for offers. Handled like the Offers
@@ -189,18 +223,13 @@ class Feedback(BaseModel):
 def feedback(vote: Feedback, http: Request):
     ip = (http.headers.get("x-real-ip") or http.headers.get("x-forwarded-for", "")).split(",")[0]
     if not store.allow(f"feedback:{ip or vote.session_id}", 30, 60):
-        raise HTTPException(status_code=429, detail="Too many requests.")
+        return {"saved": False}  # a vote is optional: never show an error for it
     return {"saved": store.save_feedback(**vote.model_dump())}
 
 
 class OrderLookup(BaseModel):
     order_number: str = Field(min_length=1, max_length=20)
     phone: str = Field(min_length=4, max_length=20)  # last 4 digits (a full number also works)
-
-
-def _client_ip(http: Request) -> str:
-    forwarded = http.headers.get("x-real-ip") or http.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (http.client.host if http.client else "unknown")
 
 
 @app.post("/api/order-status")
@@ -210,7 +239,7 @@ def order_status(body: OrderLookup, http: Request):
     A wrong order number and a wrong phone give the same answer, so nobody can
     use this to find out which order numbers exist."""
     number = re.sub(r"\D", "", body.order_number)
-    ip = _client_ip(http)
+    ip = client_ip(http)
     if not number or not (
             store.allow(f"track:ip:{ip}", 6, 60) and store.allow(f"track:ip:{ip}", 40, 86400)
             and store.allow(f"track:order:{number}", 10, 3600)):
@@ -234,7 +263,7 @@ def chat(request: ChatRequest, http: Request):
         raise HTTPException(status_code=422, detail="Message is empty.")
 
     if not within_limits(http, request.session_id, "chat"):
-        return busy_response(LIMIT_REPLY)
+        return limited_response("user", request.lang)
 
     if request.action == "track" or (not request.action and is_track_question(message)):
         lang = request.lang or "en"
@@ -244,6 +273,7 @@ def chat(request: ChatRequest, http: Request):
 
     # A follow-up like "price enna?" needs to know which photo was sent.
     history, note = store.load_session(request.session_id)
+    history = trim_history(history)  # older sessions saved with the 30 item window shrink now
     action = request.action or ("offers" if is_offer_question(message) else None)
     if note and not action:
         message = f"{note}\nCustomer's message: {message}"
@@ -259,6 +289,9 @@ def chat(request: ChatRequest, http: Request):
                         types.Content(role="model", parts=[types.Part(text=text)])]
             store.save_session(request.session_id, trim_history(history), note)
             return ChatResponse(reply=text, products=products, quick_replies=chips, **cards)
+        # Everything below needs the AI, so the shared hourly / daily caps apply here only.
+        if not ai_capacity_left():
+            return limited_response("busy", request.lang)
         reply, products, quick_replies, cards = run_agent(
             message, request.session_id, history, action, request.lang)
     except Exception:  # missing API key, bug, anything: never show a raw error
@@ -277,14 +310,19 @@ def chat_image(
     lang: str = Form("", max_length=10),
 ):
     if not within_limits(http, session_id, "photo"):
-        return busy_response(LIMIT_REPLY)
+        return limited_response("user", lang)
     data = file.file.read(visual_search.MAX_UPLOAD + 1)
     if len(data) > visual_search.MAX_UPLOAD:
         return busy_response("That image is too large. Please send a photo under 6 MB.")
+    # Checked before any AI work, so a rejected file costs nothing and uses no cap.
+    if not visual_search.is_allowed_image(data, file.content_type, file.filename):
+        return busy_response("Please upload a JPG, PNG or WEBP photo.")
     try:
-        jpeg = visual_search.to_jpeg(data)
+        jpeg = visual_search.to_jpeg(data, quality=75)  # max 1024 px, JPEG 75%: what the AI sees
     except Exception:
-        return busy_response("Please upload a JPG, PNG or WEBP image.")
+        return busy_response("Please upload a JPG, PNG or WEBP photo.")
+    if not ai_capacity_left():  # photo search uses the vision and embedding AI
+        return limited_response("busy", lang)
     try:
         cropped = visual_search.crop_product(jpeg)
         result = visual_search.search(visual_search.embed(cropped))
@@ -298,6 +336,7 @@ def chat_image(
     note = describe_match(result)
     text = message.strip()
     history, _ = store.load_session(session_id)
+    history = trim_history(history)
     if text:
         try:
             reply, products, quick_replies, cards = run_agent(

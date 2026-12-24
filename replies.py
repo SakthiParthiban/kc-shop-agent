@@ -56,6 +56,30 @@ TRACK = {
                 "digits-um kudunga. Idhu unga order-ah kandupidikka mattum dhaan.",
 }
 
+# Shown when a limit is reached. Plain 200 replies (never a 429). The WhatsApp link
+# turns into an "Open WhatsApp" button in the chat, so no frontend change is needed.
+WHATSAPP_URL = "https://wa.me/919488202320"
+LIMITED = {
+    "user": {  # this customer / this network sent too many messages
+        "en": "You have sent many messages in a short time. Please wait a little and try again, "
+              f"or reach our team on WhatsApp: {WHATSAPP_URL}",
+        "ta": "குறுகிய நேரத்தில் அதிக செய்திகள் அனுப்பப்பட்டுள்ளன. சிறிது நேரம் கழித்து முயற்சிக்கவும், "
+              f"அல்லது எங்கள் குழுவை WhatsApp-ல் தொடர்பு கொள்ளவும்: {WHATSAPP_URL}",
+        "tanglish": "Konja neratthula neraya messages anuppiteenga. Konjam wait panni try pannunga, "
+                    f"illa engal team-ah WhatsApp-la contact pannunga: {WHATSAPP_URL}",
+    },
+    "busy": {  # hourly / daily cap for all customers together
+        "en": "Our AI assistant is busy right now. You can book a Video Call Shopping slot and leave "
+              f"your phone number, or reach our team directly on WhatsApp: {WHATSAPP_URL}",
+        "ta": "எங்கள் AI உதவியாளர் இப்போது பிஸியாக உள்ளார். Video Call Shopping மூலம் உங்கள் போன் நம்பரை "
+              f"விட்டுச் செல்லுங்கள், அல்லது WhatsApp-ல் எங்கள் குழுவை நேரடியாகத் தொடர்பு கொள்ளுங்கள்: {WHATSAPP_URL}",
+        "tanglish": "Namma AI assistant ippo konjam busy-ah irukku. Video Call Shopping-la unga phone number-ah "
+                    f"vittuttu pongga, illa direct-ah WhatsApp pannunga: {WHATSAPP_URL}",
+    },
+}
+# Chips that never need the AI: the first opens the video-call page, the second is answered without AI.
+LIMITED_CHIPS = ["Video Call Shopping", "Offers & Deals"]
+
 PHOTO = {
     "ta": {"exact": "கிடைத்துவிட்டது! இதே மாதிரி பொருட்கள் இதோ.",
            "similar": "அதே பொருள் கிடைக்கவில்லை; ஸ்டாக்கில் உள்ள நெருங்கிய மாடல்கள் இதோ.",

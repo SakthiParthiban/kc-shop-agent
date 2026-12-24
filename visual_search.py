@@ -53,12 +53,44 @@ def client():
     return _client
 
 
-def to_jpeg(data: bytes, max_side: int = 1024) -> bytes:
-    """Validate, auto-rotate and shrink any image into a clean JPEG."""
-    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+_EXTENSIONS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+MAX_PIXELS = 40_000_000  # a small PNG can still hold a huge picture; refuse it before decoding
+
+
+def sniff_image_type(data: bytes) -> str:
+    """The real type from the file's first bytes (the declared type can be faked)."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return ""  # SVG, GIF, video, HEIC, anything else
+
+
+def is_allowed_image(data: bytes, content_type: str | None, filename: str | None) -> bool:
+    """Only JPEG, PNG and WEBP. The declared type, the file extension (if there is
+    one) and the real file content must all agree."""
+    declared = (content_type or "").split(";")[0].strip().lower()
+    declared = "image/jpeg" if declared == "image/jpg" else declared
+    actual = sniff_image_type(data)
+    if declared not in ALLOWED_IMAGE_TYPES or actual != declared:
+        return False
+    ext = os.path.splitext(filename or "")[1].lower()
+    return not ext or _EXTENSIONS.get(ext) == actual
+
+
+def to_jpeg(data: bytes, max_side: int = 1024, quality: int = 88) -> bytes:
+    """Validate, auto-rotate and shrink any image into a clean JPEG.
+    Customer uploads use quality 75 (smaller, faster, cheaper); the catalogue index keeps 88."""
+    img = Image.open(io.BytesIO(data))
+    if img.width * img.height > MAX_PIXELS:
+        raise ValueError("image has too many pixels")
+    img = ImageOps.exif_transpose(img).convert("RGB")
     img.thumbnail((max_side, max_side))
     out = io.BytesIO()
-    img.save(out, "JPEG", quality=88)
+    img.save(out, "JPEG", quality=quality, optimize=True)
     return out.getvalue()
 
 
@@ -75,7 +107,10 @@ def crop_product(jpeg: bytes) -> bytes:
             contents=[types.Part.from_bytes(data=jpeg, mime_type="image/jpeg"), prompt],
             config=types.GenerateContentConfig(response_mime_type="application/json"),
         )
-        box = json.loads(res.text).get("box_2d")
+        data = json.loads(res.text)
+        if isinstance(data, list):  # some replies wrap the object in a list
+            data = next((d for d in data if isinstance(d, dict)), {})
+        box = data.get("box_2d")
         if not box:
             return jpeg
         img = Image.open(io.BytesIO(jpeg))
@@ -199,8 +234,10 @@ def chat_image(file: UploadFile = File(...)):
     data = file.file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "Image is too large (max 6 MB).")
+    if not is_allowed_image(data, file.content_type, file.filename):
+        raise HTTPException(415, "Please upload a JPG, PNG or WEBP image.")
     try:
-        jpeg = to_jpeg(data)
+        jpeg = to_jpeg(data, quality=75)
     except Exception:
         raise HTTPException(415, "Please upload a JPG, PNG or WEBP image.")
     try:

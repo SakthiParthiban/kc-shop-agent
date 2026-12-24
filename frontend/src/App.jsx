@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowUpRight, CheckCheck, ChevronLeft, ChevronRight, Headset, ImagePlus, Minus, Package,
-  ShieldCheck, Sparkle, Store, Tag, Truck, User, X, ThumbsDown, ThumbsUp,
+  ArrowUpRight, CheckCheck, ChevronLeft, ChevronRight, ExternalLink, Headset, ImagePlus, Minus, Package,
+  ShieldCheck, Sparkle, Store, Tag, Truck, User, X, ThumbsDown, ThumbsUp, RotateCcw,
 } from 'lucide-react'
 
 const API_URL = import.meta.env.DEV ? 'http://localhost:8000/api/chat' : '/api/chat'
@@ -45,6 +45,10 @@ const TEASER_SIZE = { width: 220, height: 132 } // px the page gives the closed 
 const TEASER_KEY = 'kc-teaser-off'
 
 const VIDEO_CALL_URL = 'https://www.kchinnaduraiandco.com/pages/shop-by-video-call'
+// The full-size chat page on the website (the arrow next to Minimize). Local theme preview while developing.
+const CHAT_PAGE_URL = import.meta.env.DEV
+  ? 'http://127.0.0.1:9292/pages/customer-support?view=ai-assistant'
+  : 'https://www.kchinnaduraiandco.com/pages/customer-support?view=ai-assistant'
 
 const QUICK_LINKS = [
   { label: 'Browse Collections', icon: DressIcon, message: 'Show me your collections', action: 'collections' },
@@ -53,7 +57,8 @@ const QUICK_LINKS = [
   { label: 'Video Call Shopping', icon: Headset, url: VIDEO_CALL_URL },
   { label: 'Search by Photo', icon: ImagePlus, action: 'photo' },
   { label: 'Our Showrooms', icon: Store, message: 'Show me your showrooms', action: 'stores' },
-  { label: 'Track My Order', icon: Package, message: 'Track my order', action: 'track', wide: true },
+  { label: 'Track My Order', icon: Package, message: 'Track my order', action: 'track'},
+  { label: 'Return & Exchange', icon: RotateCcw, message: 'What is the return and exchange policy?' },
 ]
 
 const now = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -78,8 +83,8 @@ const LANG_BUTTON = 'cursor-pointer rounded-md border border-[#D7116A] bg-white 
 // Quick link labels. Only English and Tamil are translated; other languages show English.
 // First item is the heading, then the labels in QUICK_LINKS order.
 const LABELS = {
-  en: ['Quick Links', 'Browse Collections', 'Shipping Info', 'Offers & Deals', 'Video Call Shopping', 'Search by Photo', 'Our Showrooms', 'Track My Order'],
-  ta: ['விரைவு இணைப்புகள்', 'கலெக்ஷன்கள்', 'டெலிவரி விவரம்', 'சலுகைகள்', 'வீடியோ கால் ஷாப்பிங்', 'போட்டோ தேடல்', 'ஷோரூம்கள்', 'ஆர்டர் நிலை'],
+  en: ['Quick Links', 'Browse Collections', 'Shipping Info', 'Offers & Deals', 'Video Call Shopping', 'Search by Photo', 'Our Showrooms', 'Track My Order', 'Return & Exchange'],
+  ta: ['விரைவு இணைப்புகள்', 'கலெக்ஷன்கள்', 'டெலிவரி விவரம்', 'சலுகைகள்', 'வீடியோ கால் ஷாப்பிங்', 'போட்டோ தேடல்', 'ஷோரூம்கள்', 'ஆர்டர் நிலை', 'ரிட்டர்ன் & எக்ஸ்சேஞ்ச்'],
 }
 
 const isWebUrl = (url) => /^https?:\/\//i.test(url || '')
@@ -334,7 +339,7 @@ function OrderTrack({ lang }) {
         <p className="font-bold text-[#B00E58]">{r.name}</p>
         <p className={`mt-1 font-medium ${r.stage === 'cancelled' || r.stage === 'returned' ? 'text-[#B3261E]' : ''}`}>{t.stages[r.stage]}</p>
         {step !== undefined && (
-          <ol className="mt-3 grid grid-cols-4 gap-1 text-center text-[10px] leading-tight">
+          <ol className={`mt-3 grid ${lang === 'ta' ? 'grid-cols-2 gap-y-2' : 'grid-cols-4'} gap-x-1 text-center text-[10px] leading-tight`}>
             {t.steps.map((label, i) => (
               <li key={label}>
                 <span className={`mx-auto mb-1 block h-1.5 rounded-full ${i <= step ? 'bg-[#CE0570]' : 'bg-[#E6E4DE]'}`} />
@@ -373,6 +378,49 @@ function OrderTrack({ lang }) {
         {state.busy ? t.busy : t.go}
       </button>
     </form>
+  )
+}
+
+// Asked when the customer taps X: Close wipes the chat, Minimize keeps it.
+const CLOSE_TEXT = {
+  en: { title: 'Close or minimize?', body: 'Closing ends this chat and clears your chat history. Minimize hides the chat and keeps it, so you can continue later.',
+        minimize: 'Minimize', close: 'Close anyway', keep: 'Keep chatting' },
+  ta: { title: 'மூடவா அல்லது சிறிதாக்கவா?', body: 'மூடினால் இந்த உரையாடலும் வரலாறும் அழிந்துவிடும். சிறிதாக்கினால் உரையாடல் அப்படியே இருக்கும், பிறகு தொடரலாம்.',
+        minimize: 'சிறிதாக்கு', close: 'மூடு', keep: 'தொடர்ந்து பேசு' },
+  tanglish: { title: 'Close pannanuma, minimize pannanuma?', body: 'Close panna indha chat-oda history ellam clear aagidum. Minimize panna chat appadiye irukkum, apram continue pannalam.',
+        minimize: 'Minimize', close: 'Close anyway', keep: 'Keep chatting' },
+}
+
+const NEW_TEXT = {
+  en: { button: 'New chat', title: 'Start a new chat?', body: 'Your current chat and its information will be cleared.', minimize: 'Continue chat', close: 'New chat' },
+  ta: { button: 'புதிய சாட்', title: 'புதிய சாட் தொடங்கவா?', body: 'தற்போதைய உரையாடலும் அதிலுள்ள தகவல்களும் அழிந்துவிடும்.', minimize: 'தொடரவும்', close: 'புதிய சாட்' },
+  tanglish: { button: 'New chat', title: 'Pudhu chat start pannava?', body: 'Ippo irukka chat-um adhula irukka information-um clear aagidum.', minimize: 'Continue chat', close: 'New chat' },
+}
+
+function CloseConfirm({ lang, onMinimize, onClose, onCancel }) {
+  const t = PAGE ? (NEW_TEXT[lang] ?? NEW_TEXT.en) : (CLOSE_TEXT[lang] ?? CLOSE_TEXT.en)
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onCancel()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onCancel])
+  return (
+    <div className="absolute inset-0 z-20 grid place-items-center bg-[#2E1F1F]/40 p-5" onClick={onCancel}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="close-title" aria-describedby="close-body"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[320px] rounded-2xl bg-white p-4 text-[#2E1F1F] shadow-[0_10px_40px_rgba(0,0,0,0.25)]">
+        <p id="close-title" className="text-base font-bold text-[#B00E58]">{t.title}</p>
+        <p id="close-body" className="mt-1.5 text-sm leading-snug text-[#5C3A48]">{t.body}</p>
+        <div className="mt-4 flex gap-2">
+          <button type="button" autoFocus onClick={PAGE ? onCancel : onMinimize}
+            className="flex-1 cursor-pointer rounded-md border border-[#D7116A] bg-white py-2 text-sm font-semibold text-[#B00E58] hover:bg-[#F5F4F0]">{t.minimize}</button>
+          <button type="button" onClick={onClose}
+            className="flex-1 cursor-pointer rounded-md bg-[#D7116A] py-2 text-sm font-semibold text-white hover:bg-[#A80852]">{t.close}</button>
+        </div>
+        {!PAGE && <button type="button" onClick={onCancel}
+          className="mt-3 w-full cursor-pointer text-center text-xs font-semibold text-[#6B4A57] underline">{t.keep}</button>}
+      </div>
+    </div>
   )
 }
 
@@ -463,6 +511,7 @@ export default function App() {
   const fileRef = useRef(null)
   const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState(null) // photo waiting for the Send button
+  const [confirmClose, setConfirmClose] = useState(false) // "Close or minimize?" question is showing
 
   useEffect(() => {
     try {
@@ -648,7 +697,13 @@ export default function App() {
     setInput('')
     removePending()
     setLoading(false)
+    setConfirmClose(false)
     if (!PAGE) setOpen(false) // on the page, Close just starts a new chat
+  }
+
+  function minimizeChat() {
+    setConfirmClose(false)
+    setOpen(false)
   }
 
   const chips = !loading ? messages.at(-1)?.chips : null
@@ -663,7 +718,7 @@ export default function App() {
         <section aria-label="Customer Support chat"
           onPaste={handlePaste} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
           className={`fixed flex flex-col overflow-hidden rounded-[22px] bg-[#FAF9F6] shadow-[0_10px_40px_rgba(120,0,50,0.18)] ${EMBED
-            ? (PAGE ? 'inset-2' : 'inset-x-2 top-2 bottom-[74px]')
+            ? (PAGE ? 'inset-0 !rounded-none !shadow-none' : 'inset-x-2 top-2 bottom-[74px]')
             : 'right-3 bottom-[84px] h-[586px] max-h-[calc(100dvh-96px)] w-[400px] max-w-[calc(100vw-24px)] sm:right-[59px] sm:bottom-[79px]'}`}>
           {dragging && (
             <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-[#D7116A] bg-[#FAF9F6]/95 text-[#B00E58]">
@@ -672,7 +727,7 @@ export default function App() {
             </div>
           )}
 
-          <header className="relative flex h-[74px] shrink-0 items-center gap-2.5 overflow-hidden bg-[#CE0570] px-5 text-white">
+          <header className={`relative flex h-[74px] shrink-0 items-center gap-2.5 overflow-hidden bg-[#CE0570] text-white ${PAGE ? 'px-[max(20px,calc((100%-860px)/2))]' : 'pl-5 pr-[92px]'}`}>
             <TempleOverlay />
             {LOGO ? (
               <img src={LOGO} alt="K. Chinnadurai & Co" className="relative size-[46px] shrink-0 rounded-full bg-white object-contain p-1" />
@@ -683,16 +738,24 @@ export default function App() {
             )}
             <div className="h-9 w-px bg-white/25" />
             <div className="relative min-w-0">
-              <h1 className="text-lg leading-tight font-bold">Customer Support</h1>
-              <p className="text-[11px] text-white/90">Ask us anything, we're here to help!</p>
+              <h1 className="truncate text-[17px] leading-tight font-bold min-[400px]:text-lg">Customer Support</h1>
+              <p className="truncate text-[11px] text-white/90">Ask us anything, we're here to help!</p>
             </div>
-            <div className="absolute top-3 right-4 flex gap-3">
-              {!PAGE && <button type="button" aria-label="Minimize chat" onClick={() => setOpen(false)} className="cursor-pointer"><Minus className="size-5" /></button>}
-              <button type="button" aria-label="Close chat" onClick={closeChat} className="cursor-pointer"><X className="size-5" /></button>
+            <div className={`absolute top-3 flex ${PAGE ? 'right-4 gap-3' : 'right-3 gap-2.5'}`}>
+              {!PAGE && <button type="button" aria-label="Minimize chat" title="Minimize" onClick={() => setOpen(false)} className="cursor-pointer"><Minus className="size-5" /></button>}
+              {!PAGE && <button type="button" aria-label="Open the full chat page" title="Open full chat page" onClick={() => window.open(CHAT_PAGE_URL, LINK_TARGET)} className="cursor-pointer"><ExternalLink className="size-[18px]" /></button>}
+              {PAGE ? (
+                <button type="button" onClick={() => setConfirmClose(true)}
+                  className="cursor-pointer rounded-md border border-white/80 px-3 py-1.5 text-xs font-semibold hover:bg-white/15">
+                  {(NEW_TEXT[lang] ?? NEW_TEXT.en).button}
+                </button>
+              ) : (
+                <button type="button" aria-label="Close chat" title="Close" onClick={() => setConfirmClose(true)} className="cursor-pointer"><X className="size-5" /></button>
+              )}
             </div>
           </header>
 
-          <div ref={scrollRef} aria-live="polite" className="relative flex-1 space-y-3 overflow-y-auto px-4 pt-5 pb-2 [scrollbar-width:thin]">
+          <div ref={scrollRef} aria-live="polite" className={`relative flex-1 space-y-3 overflow-y-auto pt-5 pb-2 [scrollbar-width:thin] ${PAGE ? 'px-[max(16px,calc((100%-860px)/2))]' : 'px-4'}`}>
             {messages.map((m, i) => (
               <div key={m.id} data-last-user={m.id === lastUserId ? '' : undefined} className="space-y-3">
                 <Message message={m} lang={lang} onVote={vote} chips={i === messages.length - 1 ? chips : null}
@@ -739,7 +802,7 @@ export default function App() {
           )}
 
           <form onSubmit={(e) => { e.preventDefault(); pending ? sendImage() : send(input) }}
-            className="mx-3 flex h-[45px] shrink-0 items-center gap-3 rounded-lg border border-[#DCDBD5] bg-[#FFFFFF] pr-1 pl-4 focus-within:border-[#D7116A]">
+            className={`flex h-[45px] shrink-0 items-center gap-3 rounded-lg border border-[#DCDBD5] bg-[#FFFFFF] pr-1 pl-4 focus-within:border-[#D7116A] ${PAGE ? 'w-[calc(100%-32px)] max-w-[860px] self-center' : 'mx-3'}`}>
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={handlePick} />
             <button type="button" disabled={loading} onClick={() => fileRef.current?.click()}
               title="Upload a product photo" aria-label="Upload a product photo"
@@ -763,6 +826,8 @@ export default function App() {
             Powered by AI • 24/7 Support
             <span className="h-px flex-1 bg-[#DCDBD5]" />
           </footer>
+
+          {confirmClose && <CloseConfirm lang={lang} onMinimize={minimizeChat} onClose={closeChat} onCancel={() => setConfirmClose(false)} />}
         </section>
       )}
 
