@@ -52,7 +52,7 @@ MAX_HISTORY_ITEMS = 12   # old messages are trimmed (fewer tokens, faster reply)
 
 BUSY_REPLY = (
     "Sorry, our assistant is a little busy right now. Please send your message "
-    "again in a few seconds, or message us on WhatsApp at +91 94882 02320."
+    "again in a few seconds, or message us on WhatsApp at +91 63841 11286."
 )
 BUSY_CHIPS = ["Try again", "Video Call Shopping", "Showroom details"]
 

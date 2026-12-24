@@ -322,13 +322,25 @@ def get_company_info(topic: str) -> str:
         topic: What the customer is asking about, in a few English words.
             Examples: "shipping", "cod", "returns", "exchange", "showrooms",
             "Chennai showroom", "address in Dindigul", "history", "founder",
-            "video call", "contact", "whatsapp".
+            "video call", "contact", "whatsapp", "shop timing", "gold house",
+            "job vacancy", "pre pleating", "zip and go", "one minute saree".
 
     Returns:
         Plain text with the verified answer. If the topic is not recognised,
         a short overview of the topics available is returned instead.
     """
     t = (topic or "").lower()
+
+    # Services and special numbers come first, even if a city is also named.
+    special = [text for words, text in (
+        (("pre.?pleat", "pleating"), kb.PRE_PLEATING),
+        (("zip", "one.?min"), kb.STITCHING),
+        (("gold",), kb.GOLD_HOUSE),
+        (("job", "vacanc", "career", r"velai\b"), kb.JOB_VACANCY),
+        (("exchange", "return", "refund"), "Exchange: " + kb.returns_text()),
+    ) if _has(t, words)]
+    if special:
+        return "\n\n".join(special)
 
     # A specific city -> return only that showroom.
     for showroom in kb.SHOWROOMS:
@@ -341,8 +353,8 @@ def get_company_info(topic: str) -> str:
         parts.append("Shipping: " + kb.shipping_text())
     if _has(t, ("cod", "cash")):
         parts.append("COD: " + kb.cod_text())
-    if _has(t, ("return", "exchange", "refund")):
-        parts.append("Returns: " + kb.returns_text())
+    if _has(t, ("timing", "open", "clos", "hour")):
+        parts.append(kb.SHOP_HOURS)
     # A plain "policy" / "policies" question -> all policies together
     # (only when nothing more specific, like shipping or returns, matched).
     general_policy = not parts and "polic" in t
@@ -381,11 +393,12 @@ def get_human_support_options() -> dict:
     Call this when the customer asks about bridal or wedding sarees, bulk or
     group orders, custom tailoring or customization, or has a budget above
     ₹5,000. Also call it when the customer asks to talk to a person, or when
-    you cannot find a suitable product. Share the WhatsApp number and the
-    Video Call Shopping option in your reply.
+    you cannot find a suitable product. Share the call number, the
+    WhatsApp number and the Video Call Shopping option in your reply.
 
     Returns:
         A dictionary with:
+        "call" (str): support phone number for calls.
         "whatsapp" (str): WhatsApp number.
         "email" (str): Support email address.
         "video_call_shopping" (dict): "name", "description" and "how_to_book".
@@ -393,6 +406,7 @@ def get_human_support_options() -> dict:
         "high_value_threshold" (int): Budget in ₹ above which it is recommended.
     """
     return {
+        "call": kb.CONTACT["phone"],
         "whatsapp": kb.CONTACT["whatsapp"],
         "email": kb.CONTACT["email"],
         "video_call_shopping": {
@@ -414,6 +428,8 @@ def get_human_support_options() -> dict:
 # Tool 4: calculate_tailoring_cost   (rates from CLAUDE.md, section 4)
 # ----------------------------------------------------------------------------
 BLOUSE_RATES = {"regular": 500, "princess": 700}
+ZIP_AND_GO_RATES = {"our_saree": 800, "other_saree": 1200}
+ONE_MINUTE_RATES = {"saree_and_blouse": 800, "saree_only": 600}
 INSKIRT_RATES = {
     "95": ("Cotton Inskirt 7 Part (95 cm)", 270),
     "100": ("Cotton Inskirt 7 Part (100 cm)", 290),
@@ -423,7 +439,8 @@ INSKIRT_RATES = {
 
 def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False,
                              one_minute_saree: bool = False, fall_and_edge: bool = False,
-                             padded: bool = False, inskirt_size: str = "none") -> dict:
+                             padded: bool = False, inskirt_size: str = "none",
+                             other_saree: bool = False) -> dict:
     """Calculate the EXTRA tailoring charges (in Rupees) on top of the saree price.
 
     Use this for any question about blouse stitching, padding, Zip & Go,
@@ -432,8 +449,10 @@ def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False
 
     Args:
         blouse_type: "none", "regular" or "princess" (princess cut).
-        zip_and_go: True for Zip & Go blouse stitching (needs a blouse_type).
-        one_minute_saree: True for One Minute ready-to-wear saree stitching.
+        zip_and_go: True for Zip & Go stitching.
+        one_minute_saree: True for One Minute ready-to-wear saree stitching. Give a
+            blouse_type too if the blouse is also to be stitched.
+        other_saree: True if the saree was NOT bought from our shop (Zip & Go rate).
         fall_and_edge: True for fall and edge stitching.
         padded: True for a padded blouse (needs a blouse_type).
         inskirt_size: "none", "95", "100" (cotton 7 part, cm) or "readymade".
@@ -449,7 +468,11 @@ def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False
 
     blouse = (blouse_type or "none").lower().strip()
     has_blouse = False
+    service = zip_and_go or one_minute_saree  # their price includes the stitching
     for key, price in BLOUSE_RATES.items():
+        if key in blouse and service:
+            has_blouse = True
+            break
         if key in blouse:
             add(f"{key.title()} Cut Blouse Stitching" if key == "princess"
                 else "Regular Blouse Stitching", price)
@@ -458,19 +481,22 @@ def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False
     if not has_blouse and blouse not in ("", "none"):
         notes.append(f"Unknown blouse type '{blouse_type}'. Choose regular or princess.")
 
-    for wanted, name, price in (
-        (padded, "Padded Option", 400),
-        (zip_and_go, "Zip & Go Blouse Stitching", 300),
-    ):
-        if not wanted:
-            continue
+    if padded:
         if has_blouse:
-            add(name, price)
+            add("Padded Option", 400)
         else:
-            notes.append(f"{name} (+Rs.{price}) needs a blouse type: regular or princess.")
+            notes.append("Padded Option (+Rs.400) needs a blouse type: regular or princess.")
 
+    if zip_and_go:
+        add("Zip & Go Stitching",
+            ZIP_AND_GO_RATES["other_saree" if other_saree else "our_saree"])
     if one_minute_saree:
-        add("One Minute Ready-to-Wear Saree", 200)
+        if has_blouse:
+            add("One Minute Saree (saree and blouse)", ONE_MINUTE_RATES["saree_and_blouse"])
+        else:
+            add("One Minute Saree (saree only)", ONE_MINUTE_RATES["saree_only"])
+    if service:
+        notes.append("Ready in 2 to 3 days from the shop, 5 to 7 days for online / courier orders.")
     if fall_and_edge:
         add("Fall & Edge", 150)
 
@@ -520,7 +546,7 @@ def book_video_call_lead(name: str, phone: str, interest: str) -> dict:
         "success": True,
         "confirmation": (f"Thank you {name}, your video call request is saved." if saved
                          else f"Thank you {name}, please send the WhatsApp message to confirm."),
-        "whatsapp_url": f"https://wa.me/919488202320?text={quote(message)}",
+        "whatsapp_url": f"https://wa.me/916384111286?text={quote(message)}",
     }
 
 

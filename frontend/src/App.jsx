@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight, CheckCheck, ChevronLeft, ChevronRight, ExternalLink, Headset, ImagePlus, Minus, Package,
   ShieldCheck, Sparkle, Store, Tag, Truck, User, X, ThumbsDown, ThumbsUp, RotateCcw,
+  MessageCircle, Phone,
 } from 'lucide-react'
 
 const API_URL = import.meta.env.DEV ? 'http://localhost:8000/api/chat' : '/api/chat'
@@ -89,16 +90,40 @@ const LABELS = {
 
 const isWebUrl = (url) => /^https?:\/\//i.test(url || '')
 
-/* Turns **bold** and links in the bot reply into real elements (no raw HTML). */
+const SUPPORT_WHATSAPP = '6384111286' // every other number opens the dialer
+
+// A phone number or WhatsApp link shown as a tap-to-call / tap-to-chat button.
+// A phone number or WhatsApp link shown as a pink underlined link.
+function ContactButton({ href, whatsapp, children }) {
+  return (
+    <a href={href} target={whatsapp ? '_blank' : undefined} rel="noopener noreferrer"
+      className="font-semibold whitespace-nowrap text-[#CE0570] underline">
+      {children}
+    </a>
+  )
+}
+
+/* Turns **bold**, links and phone numbers in the bot reply into real elements (no raw HTML). */
 function RichText({ text }) {
-  return text.split(/(\*\*[^*]+\*\*|https?:\/\/[^\s)]+)/g).map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>
+  return text.split(/(\*\*[^*]+\*\*|https?:\/\/[^\s)]+|(?:\+91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b)/g).map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) return <strong key={i}><RichText text={part.slice(2, -2)} /></strong>
+    if (part.startsWith('https://wa.me/')) return <ContactButton key={i} href={part} whatsapp>WhatsApp us</ContactButton>
     if (isWebUrl(part)) {
       return (
         <a key={i} href={part} target="_blank" rel="noopener noreferrer"
           className="font-semibold break-all text-[#CE0570] underline">
-          {part.startsWith('https://wa.me/') ? 'Open WhatsApp ↗' : part}
+          {part}
         </a>
+      )
+    }
+    if (/^(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}$/.test(part)) {
+      const number = part.replace(/\D/g, '').slice(-10)
+      const whatsapp = number === SUPPORT_WHATSAPP
+      return (
+        <ContactButton key={i} whatsapp={whatsapp}
+          href={whatsapp ? `https://wa.me/91${number}` : `tel:+91${number}`}>
+          {number.slice(0, 5)} {number.slice(5)}
+        </ContactButton>
       )
     }
     return part
@@ -279,25 +304,25 @@ function QuickLinks({ onSelect, disabled, lang }) {
 const TRACK_TEXT = {
   en: { order: 'Order number (e.g. 1234)', phone: 'Phone last 4 digits', go: 'Check status', busy: 'Checking...',
         missing: 'Please enter the order number and 4 digits.',
-        notFound: 'I could not match these details. Please check the order number and the phone number used for the order, or WhatsApp us on +91 94882 02320.',
-        limited: 'Too many tries. Please wait a little, or WhatsApp us on +91 94882 02320.',
-        down: 'Order status is not available right now. Please WhatsApp us on +91 94882 02320.',
+        notFound: 'I could not match these details. Please check the order number and the phone number used for the order, or call +91 94882 02320 or WhatsApp +91 63841 11286.',
+        limited: 'Too many tries. Please wait a little, or call +91 94882 02320 or WhatsApp +91 63841 11286.',
+        down: 'Order status is not available right now. Please call +91 94882 02320 or WhatsApp +91 63841 11286.',
         steps: ['Confirmed', 'Shipped', 'Out for delivery', 'Delivered'],
         stages: { cancelled: 'This order is cancelled.', returned: 'This order was returned.', partial: 'Part of your order has shipped.', placed: 'Your order is confirmed and being prepared.', shipped: 'Your order has shipped.', out_for_delivery: 'Your order is out for delivery.', delivered: 'Your order was delivered.' },
         payment: 'Payment', track: 'Track parcel', est: 'Expected delivery', again: 'Check another order' },
   ta: { order: 'ஆர்டர் எண் (எ.கா. 1234)', phone: 'போன் கடைசி 4 இலக்கம்', go: 'நிலை பார்க்க', busy: 'பார்க்கிறேன்...',
         missing: 'ஆர்டர் எண் மற்றும் 4 இலக்கங்களை உள்ளிடுங்கள்.',
-        notFound: 'இந்த விவரங்கள் பொருந்தவில்லை. ஆர்டர் எண்ணையும் ஆர்டரில் கொடுத்த போன் நம்பரையும் சரிபார்க்கவும், அல்லது WhatsApp: +91 94882 02320.',
-        limited: 'அதிக முயற்சிகள். சிறிது நேரம் கழித்து முயலவும், அல்லது WhatsApp: +91 94882 02320.',
-        down: 'ஆர்டர் நிலை இப்போது கிடைக்கவில்லை. WhatsApp: +91 94882 02320.',
+        notFound: 'இந்த விவரங்கள் பொருந்தவில்லை. ஆர்டர் எண்ணையும் ஆர்டரில் கொடுத்த போன் நம்பரையும் சரிபார்க்கவும், அல்லது call +91 94882 02320 / WhatsApp +91 63841 11286.',
+        limited: 'அதிக முயற்சிகள். சிறிது நேரம் கழித்து முயலவும், அல்லது call +91 94882 02320 / WhatsApp +91 63841 11286.',
+        down: 'ஆர்டர் நிலை இப்போது கிடைக்கவில்லை. call +91 94882 02320 / WhatsApp +91 63841 11286.',
         steps: ['உறுதி', 'அனுப்பப்பட்டது', 'டெலிவரிக்கு வெளியே', 'டெலிவரி ஆனது'],
         stages: { cancelled: 'இந்த ஆர்டர் ரத்து செய்யப்பட்டது.', returned: 'இந்த ஆர்டர் திரும்பப் பெறப்பட்டது.', partial: 'உங்கள் ஆர்டரின் ஒரு பகுதி அனுப்பப்பட்டது.', placed: 'உங்கள் ஆர்டர் உறுதியாகி தயாராகிறது.', shipped: 'உங்கள் ஆர்டர் அனுப்பப்பட்டது.', out_for_delivery: 'உங்கள் ஆர்டர் டெலிவரிக்கு வந்துகொண்டிருக்கிறது.', delivered: 'உங்கள் ஆர்டர் டெலிவரி ஆனது.' },
         payment: 'பணம்', track: 'பார்சல் டிராக் செய்ய', est: 'எதிர்பார்க்கும் டெலிவரி', again: 'வேறு ஆர்டர் பார்க்க' },
   tanglish: { order: 'Order number (e.g. 1234)', phone: 'Phone last 4 digits', go: 'Status paaru', busy: 'Paakkuren...',
         missing: 'Order number-um 4 digits-um kudunga.',
-        notFound: 'Indha details match aagala. Order number-um, order-la kudutha phone number-um check pannunga, illa WhatsApp: +91 94882 02320.',
-        limited: 'Neraya muraiyi try pannitteenga. Konjam neram kazhichu try pannunga, illa WhatsApp: +91 94882 02320.',
-        down: 'Order status ippo kedaikkala. WhatsApp pannunga: +91 94882 02320.',
+        notFound: 'Indha details match aagala. Order number-um, order-la kudutha phone number-um check pannunga, illa call +91 94882 02320 / WhatsApp +91 63841 11286.',
+        limited: 'Neraya muraiyi try pannitteenga. Konjam neram kazhichu try pannunga, illa call +91 94882 02320 / WhatsApp +91 63841 11286.',
+        down: 'Order status ippo kedaikkala. call +91 94882 02320 illa WhatsApp +91 63841 11286.',
         steps: ['Confirmed', 'Shipped', 'Out for delivery', 'Delivered'],
         stages: { cancelled: 'Indha order cancel aagiduchu.', returned: 'Indha order return aagiduchu.', partial: 'Unga order-la oru paguthi anuppiyaachu.', placed: 'Unga order confirm aagi ready aagittu irukku.', shipped: 'Unga order anuppiyaachu.', out_for_delivery: 'Unga order delivery-ku vandhuttu irukku.', delivered: 'Unga order delivery aagiduchu.' },
         payment: 'Payment', track: 'Parcel track pannunga', est: 'Expected delivery', again: 'Innoru order paaru' },
@@ -576,7 +601,7 @@ export default function App() {
       })
     } catch {
       if (session !== sessionId.current) return
-      add({ role: 'bot', text: 'Sorry, I could not connect. Please try again, or WhatsApp us on +91 94882 02320.' })
+      add({ role: 'bot', text: 'Sorry, I could not connect. Please try again, or call +91 94882 02320 or WhatsApp +91 63841 11286.' })
     } finally {
       if (session === sessionId.current) setLoading(false)
     }
@@ -627,7 +652,7 @@ export default function App() {
       })
     } catch {
       if (session !== sessionId.current) return
-      add({ role: 'bot', text: 'Sorry, I could not read that photo. Please try another one, or WhatsApp us on +91 94882 02320.' })
+      add({ role: 'bot', text: 'Sorry, I could not read that photo. Please try another one, or call +91 94882 02320 or WhatsApp +91 63841 11286.' })
     } finally {
       if (session === sessionId.current) setLoading(false)
     }

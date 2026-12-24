@@ -40,16 +40,51 @@ POLICIES = {
         "partial": "The website also shows: pay ₹199 now and the rest on delivery.",
     },
     "returns": {
-        "window": "Easy returns and exchange are available up to 7 days.",
+        "window": (
+            "Exchange is available within 7 days. The bill and tag are compulsory and the "
+            "saree folding must not be disturbed. White items and stitched or custom-made "
+            "materials cannot be exchanged. For anything more, please contact the branch you "
+            "bought from, or call +91 94882 02320 / WhatsApp +91 63841 11286."
+        ),
     },
 }
+
+# ----------------------------------------------------------------------------
+# Shop hours, branch numbers, Gold House, jobs and saree services
+# ----------------------------------------------------------------------------
+SHOP_HOURS = "Our showrooms are open from 9:00 AM to 10:00 PM."
+
+BRANCH_PHONES = {
+    "Eral": "+91 63835 13835",
+    "Tiruchendur": "+91 63841 11354",
+    "Thoothukudi": "+91 63844 11293",
+    "Chennai": "+91 94882 02320",  # phone calls
+    "Tirunelveli": "+91 82202 21983",
+    "Dindigul": "+91 89259 67498",
+}
+CHENNAI_WHATSAPP = "+91 63841 11286"
+
+GOLD_HOUSE = "For KC Gold House details, please contact +91 70944 51476."
+JOB_VACANCY = "For job vacancy details, please contact +91 63841 11315."
+
+STITCHING = (
+    "Zip & Go and One Minute Saree stitching is available at all our branches. "
+    "Zip & Go stitching charge: Rs.800 for a saree bought from us, Rs.1,200 for other sarees. "
+    "One Minute Saree: Rs.800 for saree and blouse stitching, Rs.600 for the saree only. "
+    "Ready in 2 to 3 days when ordered at the shop, 5 to 7 days for online / courier orders."
+)
+PRE_PLEATING = (
+    "Saree pre-pleating is available only at our Chennai branch. The charge is Rs.299, "
+    "and local customers get it in about 1 hour."
+)
 
 # ----------------------------------------------------------------------------
 # Contact and Video Call Shopping
 # ----------------------------------------------------------------------------
 CONTACT = {
     "email": "help@kchinnaduraiandco.com",
-    "whatsapp": "+91 94882 02320",
+    "phone": "+91 94882 02320",     # support calls
+    "whatsapp": "+91 63841 11286",  # support WhatsApp
 }
 
 VIDEO_CALL_SHOPPING = {
@@ -105,18 +140,18 @@ _FILES = f"{SITE}/cdn/shop/files"
 
 # city -> (image file, phone, Google Maps link, branch page slug)
 _STORE_EXTRAS = {
-    "Eral": ("kc-erall.jpg?v=1774935490&width=600", "04630271254",
+    "Eral": ("kc-erall.jpg?v=1774935490&width=600", "+916383513835",
              "aY592Ps1HU7UwYjx8", "eral"),
-    "Tiruchendur": ("DSC02226.jpg?v=1774936004&width=600", "04639242777",
+    "Tiruchendur": ("DSC02226.jpg?v=1774936004&width=600", "+916384111354",
                     "bcszthsdTKhTYw447", "thiruchendur"),
     "Thoothukudi": ("k-chinnadurai-and-co-toovipuram-thoothukudi-readymade-garment-retailers-3kFT9z2k40.avif?v=1774956490&width=600",
-                    "04612111111", "tsepVHA9uqwAitgi8", "thoothukudi"),
-    "Chennai": ("kc_chennai.jpg?v=1774934443&width=600", "04421111111",
+                    "+916384411293", "tsepVHA9uqwAitgi8", "thoothukudi"),
+    "Chennai": ("kc_chennai.jpg?v=1774934443&width=600", "+919488202320",
                 "woH55uJdaRm7Y87i6", "chennai"),
-    "Tirunelveli": ("RKL_1940_JPG.jpg?v=1774956403&width=600", "04622111111",
+    "Tirunelveli": ("RKL_1940_JPG.jpg?v=1774956403&width=600", "+918220221983",
                     "VAyBUErqziqbGkco8", "tirunelveli"),
     # Dindigul branch page link is not verified yet -> opens the Our Stores page.
-    "Dindigul": ("kc_dindigul.jpg?v=1796635886&width=600", "04512222222",
+    "Dindigul": ("kc_dindigul.jpg?v=1796635886&width=600", "+918925967498",
                  "7ykGpExBaW4CKHCn8", None),
 }
 
@@ -199,12 +234,18 @@ def video_call_text() -> str:
 
 def contact_text() -> str:
     """Contact details as plain text."""
-    return f"Email: {CONTACT['email']} | WhatsApp: {CONTACT['whatsapp']}"
+    return (f"Email: {CONTACT['email']} | Call: {CONTACT['phone']} | "
+            f"WhatsApp: {CONTACT['whatsapp']}")
 
 
 def showroom_line(showroom: dict) -> str:
     """One showroom as a single readable line."""
-    return f"{showroom['city']} (opened {showroom['opened']}): {showroom['address']}"
+    city = showroom["city"]
+    line = (f"{city} (opened {showroom['opened']}): {showroom['address']}. "
+            f"Phone: {BRANCH_PHONES[city]}.")
+    if city == "Chennai":
+        line += f" WhatsApp: {CHENNAI_WHATSAPP}."
+    return f"{line} Open 9:00 AM to 10:00 PM."
 
 
 def all_showrooms_text() -> str:

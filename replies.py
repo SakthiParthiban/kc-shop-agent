@@ -16,7 +16,7 @@ QUICK = {
         "stores": "Here are our showrooms. Tap for directions or to call.",
         "shipping": "Free shipping across India on orders above ₹1,000, and we ship worldwide. "
                     "COD is available below ₹5,000 (not for customised orders). "
-                    "Easy returns and exchange within 7 days.",
+                    "Exchange within 7 days with bill and tag.",
         "video": "Sure! Please share your name and phone number for a Video Call Shopping callback. "
                  "We use the number only for this call.",
         "chips": ["Offers & Deals", "Silk sarees under ₹1500", "Showroom details"],
@@ -28,7 +28,7 @@ QUICK = {
         "stores": "எங்கள் ஷோரூம்கள் இதோ. வழி பார்க்க அல்லது அழைக்கத் தொடுங்கள்.",
         "shipping": "₹1,000-க்கு மேல் ஆர்டருக்கு இந்தியா முழுவதும் இலவச டெலிவரி; வெளிநாட்டுக்கும் அனுப்புகிறோம். "
                     "₹5,000-க்கு கீழ் COD உண்டு (கஸ்டமைஸ் ஆர்டருக்கு இல்லை). "
-                    "7 நாட்களுக்குள் ரிட்டர்ன் / எக்ஸ்சேஞ்ச் செய்யலாம்.",
+                    "பில் மற்றும் டேக் உடன் 7 நாட்களுக்குள் எக்ஸ்சேஞ்ச் செய்யலாம்.",
         "video": "சரி! வீடியோ கால் ஷாப்பிங்கிற்கு உங்கள் பெயர் மற்றும் போன் நம்பரைச் சொல்லுங்கள். "
                  "இந்த அழைப்புக்கு மட்டுமே நம்பரைப் பயன்படுத்துவோம்.",
         "chips": ["சலுகைகள்", "₹1500-க்குள் பட்டு சேலை", "ஷோரூம் விவரம்"],
@@ -40,7 +40,7 @@ QUICK = {
         "stores": "Namma showrooms idho. Directions illa call-ku tap pannunga.",
         "shipping": "₹1,000-ku mela order-ku India full-ah free shipping; worldwide-um anupparom. "
                     "₹5,000-ku keezha COD irukku (customised order-ku illa). "
-                    "7 days-kulla return / exchange pannalaam.",
+                    "Bill and tag-oda 7 days-kulla exchange pannalaam.",
         "video": "Kandippa! Video Call Shopping-ku unga peyar and phone number sollunga. "
                  "Indha call-ku mattum dhaan number use pannuvom.",
         "chips": ["Offers", "1500 kulla silk saree", "Showroom details"],
@@ -58,7 +58,7 @@ TRACK = {
 
 # Shown when a limit is reached. Plain 200 replies (never a 429). The WhatsApp link
 # turns into an "Open WhatsApp" button in the chat, so no frontend change is needed.
-WHATSAPP_URL = "https://wa.me/919488202320"
+WHATSAPP_URL = "https://wa.me/916384111286"
 LIMITED = {
     "user": {  # this customer / this network sent too many messages
         "en": "You have sent many messages in a short time. Please wait a little and try again, "
