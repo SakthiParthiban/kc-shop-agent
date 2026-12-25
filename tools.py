@@ -551,6 +551,64 @@ def book_video_call_lead(name: str, phone: str, interest: str) -> dict:
 
 
 # ----------------------------------------------------------------------------
+# Tool 6: show_order_form
+# ----------------------------------------------------------------------------
+ORDER_PURPOSES = ("track", "details", "return", "exchange")
+
+
+def show_order_form(purpose: str) -> dict:
+    """Show the secure order form in the chat, for the customer's OWN existing order.
+
+    Call this when the customer wants an order status, update, tracking or
+    delivery news ("track"), wants to see what they ordered, when, or the price
+    ("details"), or wants to return ("return") or exchange ("exchange") a
+    product they already bought online. Do NOT call it for a general question
+    about the return or exchange policy, or about how to place a new order.
+
+    Args:
+        purpose: "track", "details", "return" or "exchange".
+
+    Returns:
+        A note about the form that is now shown below your reply.
+    """
+    purpose = (purpose or "").lower().strip()
+    if purpose not in ORDER_PURPOSES:
+        purpose = "track"
+    return {
+        "purpose": purpose,
+        "note": ("The form is shown below your reply. It asks for the order number and "
+                 "the last 4 digits of the order phone number"
+                 + (", and an optional reason" if purpose in ("return", "exchange") else "")
+                 + ". The app shows the result and next steps itself; you cannot see them."),
+    }
+
+
+# ----------------------------------------------------------------------------
+# Tool 7: showroom_exchange
+# ----------------------------------------------------------------------------
+def showroom_exchange(city: str = "") -> dict:
+    """Help a customer exchange or return something they bought at a SHOWROOM.
+
+    Call with an empty city if the customer has not said which branch they
+    bought from: branch buttons are shown. Call again with the city once they
+    choose it: that branch's card is shown.
+
+    Args:
+        city: "Eral", "Tiruchendur", "Thoothukudi", "Chennai", "Tirunelveli",
+            "Dindigul", or empty if not known yet.
+
+    Returns:
+        "city" (str, empty if still needed) and what to tell the customer.
+    """
+    for showroom in kb.SHOWROOMS:
+        if showroom["city"].lower() in (city or "").lower():
+            return {"city": showroom["city"], "branch": kb.showroom_line(showroom),
+                    "note": ("Give this branch's phone number and kindly ask them to check with "
+                             "the branch in person or by call. Do not list exchange conditions.")}
+    return {"city": "", "note": "Ask which branch they bought from. Branch buttons are shown."}
+
+
+# ----------------------------------------------------------------------------
 # Quick test:  python tools.py
 # ----------------------------------------------------------------------------
 if __name__ == "__main__":

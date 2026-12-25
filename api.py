@@ -163,13 +163,41 @@ def is_offer_question(message: str) -> bool:
 # "Where is my order?" in any form: show the order form (no AI call, and the
 # order number / phone are typed into the form, never into the AI chat).
 TRACK_WORDS = re.compile(
-    r"track|order\s*status|(where|status|enga|eppo|when).{0,25}(order|parcel|courier)"
+    r"track|\border\s*(status|update|details?)|(where|status|enga|eppo|when).{0,25}(order|parcel|courier)"
     r"|(order|parcel|courier).{0,25}(status|enga|eppo|varum|vanthucha|reach|delivered|late)"
     r"|ஆர்டர்.{0,20}(நிலை|எங்கே|எப்போ)", re.I)
 
 
+# "Cancel my order" gets the fixed request steps, never the order form.
+CANCEL_WORDS = re.compile(r"cancel|கேன்சல்|ரத்து", re.I)
+ORDER_WORDS = re.compile(r"order|item|saree|product|parcel|ஆர்டர்|சேலை|^\W*cancel", re.I)
+# Asking whether it IS cancelled, or cancelling something else, is for the AI.
+NOT_CANCEL_REQUEST = re.compile(
+    r"^\s*(is|was|why|has|did)\b|cancel\s*(aa?gi|aay?i|aach)|video|call|booking|don'?t|do not|vendaa?m", re.I)
+
+
+def is_cancel_request(message: str) -> bool:
+    return (len(message) <= 100 and bool(CANCEL_WORDS.search(message) and ORDER_WORDS.search(message))
+            and not NOT_CANCEL_REQUEST.search(message))
+
+
+# Returns, complaints and bulk orders need the AI to understand them first.
+NOT_TRACKING = re.compile(
+    r"return|exchange|refund|replace|cancel|damage|wrong|defect|complain|bulk|wholesale|custom"
+    r"|ரிட்டர்ன்|எக்ஸ்சேஞ்ச்|திருப்ப|மாற்ற", re.I)
+DETAIL_ASK = re.compile(r"order\s*details?|ஆர்டர்\s*விவர", re.I)
+
+
+# "Where can I order?" is someone who wants to buy, not an existing order.
+BUYING = re.compile(
+    r"\b(can|could|do|should|shall|may)\s+(i|we)\s+(order|buy)\b|\b(how|where|want)\s+to\s+(order|buy)\b"
+    r"|\border\s+(panna(num|la+m|la+ma+)?|pann[au]radhu|pannuvathu)(?!\w)"
+    r"|ஆர்டர்\s*(செய்ய|செய்வது|பண்ண|பண்ணலாம்|பண்றது)", re.I)
+
+
 def is_track_question(message: str) -> bool:
-    return len(message) <= 80 and bool(TRACK_WORDS.search(message))
+    return (len(message) <= 80 and bool(TRACK_WORDS.search(message) or DETAIL_ASK.search(message))
+            and not NOT_TRACKING.search(message) and not BUYING.search(message))
 
 
 class ChatRequest(BaseModel):
@@ -185,7 +213,8 @@ class ChatResponse(BaseModel):
     quick_replies: list[str]
     collections: list = []
     stores: list = []
-    order_form: bool = False  # the chat shows the "Track my order" form
+    order_form: bool = False  # the chat shows the order form
+    order_purpose: str = "track"  # track | details | return | exchange
 
 
 def describe_match(result: dict) -> str:
@@ -265,11 +294,21 @@ def chat(request: ChatRequest, http: Request):
     if not within_limits(http, request.session_id, "chat"):
         return limited_response("user", request.lang)
 
+    lang = request.lang or "en"
+    if not request.action and lang in replies.CANCEL and is_cancel_request(message):
+        history, note = store.load_session(request.session_id)
+        history += [types.Content(role="user", parts=[types.Part(text=message)]),
+                    types.Content(role="model", parts=[types.Part(text=replies.CANCEL[lang])])]
+        store.save_session(request.session_id, trim_history(history), note)
+        return ChatResponse(reply=replies.CANCEL[lang], products=[],
+                            quick_replies=replies.next_chips(lang, "cancel"))
+
     if request.action == "track" or (not request.action and is_track_question(message)):
         lang = request.lang or "en"
-        chips = replies.QUICK.get(lang, replies.QUICK["en"])["chips"]
+        purpose = "details" if DETAIL_ASK.search(message) else "track"
         return ChatResponse(reply=replies.TRACK.get(lang, replies.TRACK["en"]), products=[],
-                            quick_replies=chips, order_form=True)
+                            quick_replies=replies.next_chips(lang, purpose), order_form=True,
+                            order_purpose=purpose)
 
     # A follow-up like "price enna?" needs to know which photo was sent.
     history, note = store.load_session(request.session_id)

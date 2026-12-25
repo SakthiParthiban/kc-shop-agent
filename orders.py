@@ -44,7 +44,8 @@ query($q: String!) {
       displayFinancialStatus
       displayFulfillmentStatus
       paymentGatewayNames
-      lineItems(first: 6) { nodes { title quantity } }
+      currentTotalPriceSet { shopMoney { amount } }
+      lineItems(first: 20) { nodes { title quantity discountedTotalSet { shopMoney { amount } } } }
       fulfillments(first: 5) {
         displayStatus
         deliveredAt
@@ -119,8 +120,13 @@ def _payment(order: dict) -> str:
     return "Payment pending" if financial in ("PENDING", "AUTHORIZED") else financial.title()
 
 
+def _amount(money_set: dict | None) -> float | None:
+    amount = ((money_set or {}).get("shopMoney") or {}).get("amount")
+    return float(amount) if amount is not None else None
+
+
 def _public(order: dict) -> dict:
-    """Only what the customer needs. No address, phone, e-mail or price."""
+    """Only what the customer needs. No address, phone or e-mail."""
     tracking = []
     for f in order.get("fulfillments") or []:
         for t in f.get("trackingInfo") or []:
@@ -134,7 +140,9 @@ def _public(order: dict) -> dict:
         "placed_at": order.get("createdAt"),
         "stage": _stage(order),
         "payment": _payment(order),
-        "items": [{"title": i["title"], "qty": i["quantity"]} for i in order["lineItems"]["nodes"]],
+        "items": [{"title": i["title"], "qty": i["quantity"], "price": _amount(i.get("discountedTotalSet"))}
+                  for i in order["lineItems"]["nodes"]],
+        "total": _amount(order.get("currentTotalPriceSet")),
         "tracking": tracking,
         "estimated_delivery": min(estimates) if estimates else None,
         "delivered_at": max(delivered) if delivered else None,

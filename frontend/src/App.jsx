@@ -299,7 +299,73 @@ function QuickLinks({ onSelect, disabled, lang }) {
 }
 
 
-// "Track my order" form. The order number and phone go straight to /api/order-status
+// Return / exchange steps, shown only after the order is found.
+// The customer's optional reason goes into the WhatsApp message; it is not saved.
+const RETURN_PHONE = '+91 63841 11286'
+const RETURN_WHATSAPP = '916384111286'
+const ACCOUNT_URL = 'https://www.kchinnaduraiandco.com/account'
+const RETURN_TEXT = {
+  en: {
+    reason: 'Reason (optional)', chat: 'Message our team on WhatsApp',
+    return: `Sorry for the trouble. We found your order. To submit a return request:
+${ACCOUNT_URL}
+
+1. Enter the email address you used to place the order.
+2. Enter the 6-digit verification code sent to that email. No password needed.
+3. Open the order you want to return.
+4. Choose Return items / Request return.
+5. Select the product(s) and quantity, then add the reason and any note.
+6. Click Request return to submit.
+
+You will get a confirmation email. Our team will review it and tell you the approval and next steps. Please do not send the product before you get approval or instructions.
+If you cannot see your order or the return option, contact us on WhatsApp ${RETURN_PHONE}.`,
+    exchange: `Sorry for the trouble. We found your order. For an exchange, contact our team on WhatsApp ${RETURN_PHONE} with your order number. The team will confirm the available options and next steps.`,
+    rule: 'Exchange is within 7 days, with the bill and tag, saree folding undisturbed. White items and stitched or custom-made items cannot be exchanged.',
+  },
+  ta: {
+    reason: 'காரணம் (விருப்பம்)', chat: 'WhatsApp-ல் எங்கள் குழுவுக்கு அனுப்புங்கள்',
+    return: `சிரமத்திற்கு மன்னிக்கவும். உங்கள் ஆர்டர் கிடைத்துவிட்டது. ரிட்டர்ன் கோரிக்கை அனுப்ப:
+${ACCOUNT_URL}
+
+1. ஆர்டர் செய்தபோது கொடுத்த email address-ஐ உள்ளிடுங்கள்.
+2. அந்த email-க்கு வரும் 6 இலக்க verification code-ஐ உள்ளிட்டு login செய்யுங்கள். Password தேவையில்லை.
+3. ரிட்டர்ன் செய்ய வேண்டிய ஆர்டரைத் திறங்கள்.
+4. Return items / Request return என்பதைத் தேர்வு செய்யுங்கள்.
+5. பொருள், எண்ணிக்கையைத் தேர்வு செய்து, காரணம் மற்றும் தேவையான குறிப்பை எழுதுங்கள்.
+6. Request return-ஐ அழுத்தி submit செய்யுங்கள்.
+
+கோரிக்கை வந்ததும் confirmation email வரும். எங்கள் குழு பார்த்து approval மற்றும் அடுத்த படிகளைத் தெரிவிப்பார்கள். Approval அல்லது instructions வருவதற்கு முன் பொருளை அனுப்ப வேண்டாம்.
+ஆர்டர் அல்லது return option தெரியவில்லை என்றால் WhatsApp ${RETURN_PHONE}-ல் தொடர்பு கொள்ளுங்கள்.`,
+    exchange: `சிரமத்திற்கு மன்னிக்கவும். உங்கள் ஆர்டர் கிடைத்துவிட்டது. எக்ஸ்சேஞ்ச் செய்ய, உங்கள் ஆர்டர் எண்ணுடன் WhatsApp ${RETURN_PHONE}-ல் எங்கள் குழுவைத் தொடர்பு கொள்ளுங்கள். கிடைக்கும் options மற்றும் அடுத்த படிகளைக் குழு உறுதி செய்வார்கள்.`,
+    rule: '7 நாட்களுக்குள், பில் மற்றும் டேக் உடன், சேலை மடிப்பு கலையாமல் எக்ஸ்சேஞ்ச் செய்யலாம். வெள்ளை நிறப் பொருட்கள், தைத்த அல்லது கஸ்டம் பொருட்கள் மாற்ற முடியாது.',
+  },
+  tanglish: {
+    reason: 'Reason (optional)', chat: 'Team-ku WhatsApp pannunga',
+    return: `Sorry for the trouble. Unga order kidaichiruchu. Return request submit panna:
+${ACCOUNT_URL}
+
+1. Order place pannumbodhu use panna email address enter pannunga.
+2. Andha email-ku varra 6-digit verification code enter panni login pannunga. Password thevai illa.
+3. Return panna vendiya order-ai open pannunga.
+4. Return items / Request return option-ai select pannunga.
+5. Return panna vendiya product(s), quantity select panni, reason and thevaiyana note kudunga.
+6. Request return click panni submit pannunga.
+
+Request vandhadhum confirmation email varum. Enga team review panni approval and next steps therivippaanga. Approval/instructions varradhukku munnaadi product-ai anuppa vendaam.
+Order illa return option theriyalana, WhatsApp ${RETURN_PHONE}-la contact pannunga.`,
+    exchange: `Sorry for the trouble. Unga order kidaichiruchu. Exchange venumna, unga order number-oda WhatsApp ${RETURN_PHONE}-la team-ai contact pannunga. Team available options and next steps confirm pannuvaanga.`,
+    rule: '7 days-kulla, bill and tag-oda, saree folding kalaiyaama exchange pannalaam. White items, stitched illa custom-made items exchange panna mudiyaadhu.',
+  },
+}
+const DETAIL_TEXT = {
+  en: { date: 'Ordered on', total: 'Order total' },
+  ta: { date: 'ஆர்டர் செய்த தேதி', total: 'மொத்தத் தொகை' },
+  tanglish: { date: 'Order panna date', total: 'Order total' },
+}
+const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const rupees = (n) => `₹${Number(n).toLocaleString('en-IN')}`
+
+// Order form for tracking, details, return and exchange. The order number and phone go straight to /api/order-status
 // (not to the AI chat) and are never saved in the browser.
 const TRACK_TEXT = {
   en: { order: 'Order number (e.g. 1234)', phone: 'Phone last 4 digits', go: 'Check status', busy: 'Checking...',
@@ -329,8 +395,12 @@ const TRACK_TEXT = {
 }
 const STAGE_STEP = { placed: 0, partial: 1, shipped: 1, out_for_delivery: 2, delivered: 3 }
 
-function OrderTrack({ lang }) {
+function OrderTrack({ lang, purpose = 'track' }) {
   const t = TRACK_TEXT[lang] ?? TRACK_TEXT.en
+  const rt = RETURN_TEXT[lang] ?? RETURN_TEXT.en
+  const dt = DETAIL_TEXT[lang] ?? DETAIL_TEXT.en
+  const isReturn = purpose === 'return' || purpose === 'exchange'
+  const [reason, setReason] = useState('')
   const [order, setOrder] = useState('')
   const [phone, setPhone] = useState('')
   const [state, setState] = useState({ busy: false, error: '', result: null })
@@ -357,6 +427,28 @@ function OrderTrack({ lang }) {
 
   const r = state.result
   const field = 'w-full min-w-0 rounded-md border border-[#DCDBD5] bg-white px-3 py-2 text-sm text-[#2E1F1F] outline-none focus:border-[#D7116A]'
+  if (r && isReturn && r.stage !== 'cancelled' && r.stage !== 'returned') {
+    const note = `${purpose === 'return' ? 'Return' : 'Exchange'} request for order ${r.name}` +
+      (reason.trim() ? `. Reason: ${reason.trim()}` : '')
+    return (
+      <section className="ml-[52px] rounded-2xl border border-[#DCDBD5] bg-white p-3 text-sm text-[#2E1F1F]">
+        <p className="font-bold text-[#B00E58]">{r.name}</p>
+        <ul className="mt-1 space-y-0.5 text-xs text-[#5C3A48]">
+          {r.items.map((i, n) => <li key={n}>{i.qty} × {i.title}</li>)}
+        </ul>
+        <div className="mt-2 leading-[1.45] break-words whitespace-pre-wrap">
+          <RichText text={rt[purpose]} />
+        </div>
+        <p className="mt-2 text-xs text-[#5C3A48]">{rt.rule}</p>
+        <a href={`https://wa.me/${RETURN_WHATSAPP}?text=${encodeURIComponent(note)}`} target="_blank" rel="noopener noreferrer"
+          className="mt-3 block rounded-md bg-[#D7116A] py-2 text-center text-sm font-semibold text-white hover:bg-[#A80852]">
+          {rt.chat}
+        </a>
+        <button type="button" onClick={() => setState({ busy: false, error: '', result: null })}
+          className="mt-3 cursor-pointer text-xs font-semibold text-[#B00E58] underline">{t.again}</button>
+      </section>
+    )
+  }
   if (r) {
     const step = STAGE_STEP[r.stage]
     return (
@@ -374,11 +466,22 @@ function OrderTrack({ lang }) {
           </ol>
         )}
         <ul className="mt-3 space-y-0.5 text-xs text-[#5C3A48]">
-          {r.items.map((i) => <li key={i.title}>{i.qty} × {i.title}</li>)}
+          {r.items.map((i, n) => (
+            <li key={n} className="flex justify-between gap-2">
+              <span>{i.qty} × {i.title}</span>
+              {purpose === 'details' && i.price != null && <span className="shrink-0 font-semibold">{rupees(i.price)}</span>}
+            </li>
+          ))}
         </ul>
+        {purpose === 'details' && (
+          <div className="mt-2 text-xs text-[#5C3A48]">
+            <p>{dt.date}: {day(r.placed_at)}</p>
+            {r.total != null && <p className="font-bold text-[#A80852]">{dt.total}: {rupees(r.total)}</p>}
+          </div>
+        )}
         <p className="mt-2 text-xs text-[#5C3A48]">{t.payment}: {r.payment}</p>
         {r.estimated_delivery && r.stage !== 'delivered' && r.stage !== 'cancelled' && (
-          <p className="text-xs text-[#5C3A48]">{t.est}: {new Date(r.estimated_delivery).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+          <p className="text-xs text-[#5C3A48]">{t.est}: {day(r.estimated_delivery)}</p>
         )}
         {r.tracking.map((tr) => (
           <p key={tr.number} className="mt-1 text-xs">
@@ -396,6 +499,7 @@ function OrderTrack({ lang }) {
       <div className="flex flex-col gap-2">
         <input value={order} onChange={(e) => setOrder(e.target.value)} maxLength={20} inputMode="numeric" placeholder={t.order} aria-label={t.order} className={field} />
         <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={12} inputMode="numeric" autoComplete="off" placeholder={t.phone} aria-label={t.phone} className={`${field}`} />
+        {isReturn && <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder={rt.reason} aria-label={rt.reason} className={field} />}
       </div>
       {state.error && <p role="alert" className="text-xs text-[#B3261E]">{state.error}</p>}
       <button type="submit" disabled={state.busy}
@@ -489,7 +593,7 @@ function Message({ message, onVote, chips, onChip, lang }) {
           {message.products.map((p) => <ProductCard key={p.product_url} product={p} />)}
         </Carousel>
       )}
-      {message.orderForm && <OrderTrack lang={lang} />}
+      {message.orderForm && <OrderTrack lang={lang} purpose={message.orderPurpose} />}
       {message.collections?.length > 0 && <CollectionLinks collections={message.collections} />}
       {message.stores?.length > 0 && (
         <Carousel>
@@ -598,7 +702,7 @@ export default function App() {
       if (session !== sessionId.current) return // chat was closed meanwhile
       add({
         role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,
-        collections: data.collections, stores: data.stores, orderForm: data.order_form, fromApi: true,
+        collections: data.collections, stores: data.stores, orderForm: data.order_form, orderPurpose: data.order_purpose, fromApi: true,
       })
     } catch {
       if (session !== sessionId.current) return
@@ -649,7 +753,8 @@ export default function App() {
       if (session !== sessionId.current) return // chat was closed meanwhile
       add({
         role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,
-        collections: data.collections, stores: data.stores, fromApi: true,
+        collections: data.collections, stores: data.stores, orderForm: data.order_form,
+        orderPurpose: data.order_purpose, fromApi: true,
       })
     } catch {
       if (session !== sessionId.current) return
@@ -785,7 +890,8 @@ export default function App() {
             {messages.map((m, i) => (
               <div key={m.id} data-last-user={m.id === lastUserId ? '' : undefined} className="space-y-3">
                 <Message message={m} lang={lang} onVote={vote} chips={i === messages.length - 1 ? chips : null}
-                  onChip={(chip) => (chip === 'Video Call Shopping' ? window.open(VIDEO_CALL_URL, LINK_TARGET) : send(chip))} />
+                  onChip={(chip) => (chip === 'Video Call Shopping' ? window.open(VIDEO_CALL_URL, LINK_TARGET)
+                    : chip === 'WhatsApp us' ? window.open(`https://wa.me/91${SUPPORT_WHATSAPP}`, '_blank') : send(chip))} />
                 {m.askLang && !lang && (
                   <div className="ml-[52px] flex flex-wrap gap-1.5">
                     {(moreLangs ? OTHER_LANGUAGES : MAIN_LANGUAGES).map((option) => (

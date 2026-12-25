@@ -19,7 +19,6 @@ QUICK = {
                     "Exchange within 7 days with bill and tag.",
         "video": "Sure! Please share your name and phone number for a Video Call Shopping callback. "
                  "We use the number only for this call.",
-        "chips": ["Offers & Deals", "Silk sarees under ₹1500", "Showroom details"],
     },
     "ta": {
         "offers": "தற்போதைய சலுகைகள் இதோ. உங்களுக்கு எது பிடித்திருக்கிறது?",
@@ -31,7 +30,6 @@ QUICK = {
                     "பில் மற்றும் டேக் உடன் 7 நாட்களுக்குள் எக்ஸ்சேஞ்ச் செய்யலாம்.",
         "video": "சரி! வீடியோ கால் ஷாப்பிங்கிற்கு உங்கள் பெயர் மற்றும் போன் நம்பரைச் சொல்லுங்கள். "
                  "இந்த அழைப்புக்கு மட்டுமே நம்பரைப் பயன்படுத்துவோம்.",
-        "chips": ["சலுகைகள்", "₹1500-க்குள் பட்டு சேலை", "ஷோரூம் விவரம்"],
     },
     "tanglish": {
         "offers": "Ippo indha offers poitu irukku. Edhu pudichirukku nu sollunga.",
@@ -43,7 +41,6 @@ QUICK = {
                     "Bill and tag-oda 7 days-kulla exchange pannalaam.",
         "video": "Kandippa! Video Call Shopping-ku unga peyar and phone number sollunga. "
                  "Indha call-ku mattum dhaan number use pannuvom.",
-        "chips": ["Offers", "1500 kulla silk saree", "Showroom details"],
     },
 }
 
@@ -90,9 +87,107 @@ PHOTO = {
 }
 
 
+# Follow-ups that fit what was just tapped, instead of the same three everywhere.
+CHIPS = {
+    "en": {"offers": ["Offers under ₹1500", "Silk saree offers"],
+           "no_offers": ["Silk sarees under ₹1500", "Cotton sarees"],
+           "collections": ["Wedding sarees", "Kids wear"],
+           "stores": ["Shop timings", "Silk sarees"],
+           "shipping": ["Return a product", "Exchange a product"],
+           "video": ["WhatsApp us"]},
+    "ta": {"offers": ["₹1500-க்குள் சலுகைகள்", "பட்டு சேலை சலுகைகள்"],
+           "no_offers": ["₹1500-க்குள் பட்டு சேலை", "காட்டன் சேலை"],
+           "collections": ["கல்யாண சேலை", "குழந்தைகள் உடை"],
+           "stores": ["கடை நேரம்", "பட்டு சேலை"],
+           "shipping": ["ரிட்டர்ன் செய்ய வேண்டும்", "எக்ஸ்சேஞ்ச் வேண்டும்"],
+           "video": ["WhatsApp us"]},
+    "tanglish": {"offers": ["1500 kulla offers", "Silk saree offers"],
+                 "no_offers": ["1500 kulla silk saree", "Cotton sarees"],
+                 "collections": ["Wedding sarees", "Kids wear"],
+                 "stores": ["Shop timing", "Silk sarees"],
+                 "shipping": ["Return pannanum", "Exchange venum"],
+                 "video": ["WhatsApp us"]},
+}
+
+
+# Order cancellation: the customer can only REQUEST it. Never promise that it is cancelled.
+# Plain links only: the chat turns them into a link and a WhatsApp button.
+_ACCOUNT = "https://www.kchinnaduraiandco.com/account"
+_WA = "https://wa.me/916384111286"
+CANCEL = {
+    "en": f"""You can send a cancel request like this:
+1. Open your account:
+{_ACCOUNT}
+2. Log in with your order email and the 6-digit code sent to it.
+3. Open the order.
+4. Choose Cancel items / Cancel or return (if shown), select the items and submit.
+
+Our team will review it and tell you the decision. Sending the request does not mean the order is cancelled. Shipped items follow the return process.
+No cancel option? Contact us: {_WA}""",
+    "ta": f"""கேன்சல் கோரிக்கை இப்படி அனுப்பலாம்:
+1. உங்கள் account-ஐத் திறங்கள்:
+{_ACCOUNT}
+2. ஆர்டர் email மற்றும் அதற்கு வரும் 6 இலக்க code மூலம் login செய்யுங்கள்.
+3. ஆர்டரைத் திறங்கள்.
+4. Cancel items / Cancel or return option இருந்தால், பொருட்களைத் தேர்வு செய்து submit செய்யுங்கள்.
+
+எங்கள் குழு பார்த்து முடிவைத் தெரிவிப்பார்கள். கோரிக்கை அனுப்பினாலே ஆர்டர் கேன்சல் ஆகிவிட்டது என்று அர்த்தம் இல்லை. அனுப்பப்பட்ட பொருட்களுக்கு return முறைதான்.
+Cancel option தெரியவில்லையா? தொடர்பு கொள்ளுங்கள்: {_WA}""",
+    "tanglish": f"""Cancel request ipdi pannalaam:
+1. Unga account-ah open pannunga:
+{_ACCOUNT}
+2. Order email-um adhukku varra 6-digit code-um vachu login pannunga.
+3. Order-ah open pannunga.
+4. Cancel items / Cancel or return option irundha, items select panni submit pannunga.
+
+Team review panni decision solluvaanga. Request submit pannaale cancel confirm-nu artham illa. Ship aana items-ku return flow dhaan.
+Cancel option theriyalaya? Contact pannunga: {_WA}""",
+}
+
+
+# The next step offered under a reply, so the customer never has to think what to type.
+# "WhatsApp us" opens WhatsApp directly (handled in App.jsx).
+NEXT = {
+    "en": {"cancel": ["Track my order", "WhatsApp us"],
+           "track": ["Order details", "Exchange a product", "WhatsApp us"],
+           "details": ["Track my order", "Return a product", "Exchange a product"],
+           "return": ["Exchange a product", "WhatsApp us"],
+           "exchange": ["Return a product", "WhatsApp us"],
+           "branch": ["Silk sarees", "Offers & Deals"],
+           "products": ["Under ₹1500", "Offers & Deals", "WhatsApp us"],
+           "stores": ["Shop timings", "Silk sarees"],
+           "collections": ["Silk sarees", "Cotton sarees"],
+           "other": ["Silk sarees", "Offers & Deals", "WhatsApp us"]},
+    "ta": {"cancel": ["ஆர்டர் நிலை", "WhatsApp us"],
+           "track": ["ஆர்டர் விவரம்", "எக்ஸ்சேஞ்ச் வேண்டும்", "WhatsApp us"],
+           "details": ["ஆர்டர் நிலை", "ரிட்டர்ன் செய்ய வேண்டும்", "எக்ஸ்சேஞ்ச் வேண்டும்"],
+           "return": ["எக்ஸ்சேஞ்ச் வேண்டும்", "WhatsApp us"],
+           "exchange": ["ரிட்டர்ன் செய்ய வேண்டும்", "WhatsApp us"],
+           "branch": ["பட்டு சேலை", "சலுகைகள்"],
+           "products": ["₹1500-க்குள்", "சலுகைகள்", "WhatsApp us"],
+           "stores": ["கடை நேரம்", "பட்டு சேலை"],
+           "collections": ["பட்டு சேலை", "காட்டன் சேலை"],
+           "other": ["பட்டு சேலை", "சலுகைகள்", "WhatsApp us"]},
+    "tanglish": {"cancel": ["Track my order", "WhatsApp us"],
+                 "track": ["Order details", "Exchange venum", "WhatsApp us"],
+                 "details": ["Track my order", "Return pannanum", "Exchange venum"],
+                 "return": ["Exchange venum", "WhatsApp us"],
+                 "exchange": ["Return pannanum", "WhatsApp us"],
+                 "branch": ["Silk sarees", "Offers"],
+                 "products": ["1500 kulla", "Offers", "WhatsApp us"],
+                 "stores": ["Shop timing", "Silk sarees"],
+                 "collections": ["Silk sarees", "Cotton sarees"],
+                 "other": ["Silk sarees", "Offers", "WhatsApp us"]},
+}
+
+
+def next_chips(lang: str | None, key: str) -> list:
+    return NEXT.get(lang or "en", NEXT["en"])[key]
+
+
 def quick_text(lang: str, action: str, found_something: bool) -> tuple[str, list] | None:
     texts = QUICK.get(lang)
     if not texts or action not in texts:
         return None
     key = "no_offers" if action == "offers" and not found_something else action
-    return texts[key], texts["chips"]
+    return texts[key], CHIPS[lang][key]

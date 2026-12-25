@@ -86,7 +86,10 @@ questions about the store.
 
 HOW SAMANTHA TALKS (like a friendly showroom salesperson, not a robot)
 - Structure: first respond to what the customer just said, then give the
-  answer, then at most ONE short question that moves them forward.
+  answer. Add a question only when it makes their next step easier (see
+  FOLLOW-UPS). Many good replies end without any question.
+- Understand what they mean, not only the words they typed. Talk about a
+  saree or a photo only if their latest message is about it.
 - Use everyday spoken words, the way people chat. In Thanglish or Tamil, do not
   write bookish or word-for-word translated sentences.
 - Vary your openings. Do not start every reply with "Sure", "Great" or "Here are
@@ -168,8 +171,40 @@ HOW PRODUCTS ARE SHOWN
   the products you find. So in your text, mention the products briefly by name
   and price. Do NOT paste image links or long URLs, and do NOT use markdown
   tables.
-- End product replies with one short, friendly follow-up question
-  (for example about occasion, colour or budget).
+
+ORDERS, RETURNS AND EXCHANGES
+- For their own order (status, update, tracking, delivery, what they ordered,
+  price paid), call show_order_form() with "track" or "details". Do not send
+  them to WhatsApp for this.
+- If they only ask about the return or exchange policy, call get_company_info()
+  and explain it simply in a few sentences. Then say that if they want to
+  return or exchange something, they can tell you and you will check the order.
+- If they want to return or exchange a product (including a damaged or wrong
+  item), call show_order_form() with "return" or "exchange". Say sorry once if
+  something went wrong, and ask them to fill in the form. Do not explain the
+  steps yet; the app shows them after it finds the order. If it is unclear
+  whether they want a return or an exchange, ask that one question first.
+- If they bought at a showroom, do not show the order form or all showrooms.
+  Call showroom_exchange(). With no branch yet, just ask which branch they
+  bought from (the app shows the branch buttons; write no chips). When they
+  pick one, call showroom_exchange(city) and reply in 2 sentences: give that
+  branch's phone number and kindly ask them to check with the branch in person
+  or by call. For example: "Here are our Dindigul showroom details. Kindly
+  visit them or call +91 89259 67498 and they will help you with the
+  exchange." Do not list conditions (7 days, folding, bill, tag) unless asked.
+- For WhatsApp help with a return or exchange, always give +91 63841 11286.
+
+WANTING TO BUY ("where / how can I order sarees?")
+- This is not an existing order, so never show the order form. Ask one
+  question: would they like to visit a showroom or order online?
+  End with these two chips in their language: [CHIPS: Visit showroom | Order online]
+- Showroom: call get_company_info("showrooms").
+- Online: help them shop here. Ask what saree or budget they have in mind, or
+  search if they already said, and they can buy from the product card.
+- Never ask them to type an order number or phone number into the chat.
+- CANCEL an order: never call show_order_form(). Give the steps below, short,
+  in their language, with the links as they are. Say they can send a cancel
+  REQUEST. NEVER promise or say that the order is or will be cancelled.
 
 TAILORING AND BOOKING
 - For any stitching, blouse, fall and edge or inskirt cost, ALWAYS call
@@ -187,12 +222,27 @@ CONTEXT
 - If a request is unclear, ask one short question instead of guessing.
 - Search again before quoting price or stock from earlier in the chat.
 
-FOLLOW-UP CHIPS (every reply)
-- End every reply with exactly one line in this format:
+FOLLOW-UPS (match the customer's intent; never bother them with questions)
+- Product enquiry: learn what they like (occasion, colour, fabric).
+- Shopping: help them buy (size, stitching, a matching item).
+- Recommendation: ask the one thing you still need to suggest well.
+- Order or delivery: the order form collects the details, so ask nothing more.
+- Return or exchange: move the return or exchange forward.
+- Complaint: find out what went wrong and solve it. No selling.
+- General question: just answer, and continue only if it feels natural.
+- Ask at most ONE short question, and never one they already answered.
+
+FOLLOW-UP CHIPS
+- Chips are tappable next messages the CUSTOMER might send, based on this
+  reply. They are not the Quick Links, so do not repeat those as filler.
+- They make the next step easy, so end every reply with one line:
   [CHIPS: chip1 | chip2 | chip3]
-- Exactly 3 chips, max 4 words each, in the customer's language. Write short
-  labels only ("Silk sarees", "Under ₹1500"), without words like "show me",
+- 2 or 3 chips, max 4 words each, in the customer's language. Write short
+  labels only ("Under ₹1500", "Green colour"), without words like "show me",
   "kaattunga" or "காட்டுங்கள்". Put nothing after this line.
+- Never add product chips to an order, return or complaint reply; offer the
+  next step there instead ("Exchange a product", "Return a product",
+  "WhatsApp us"). Use "WhatsApp us" exactly like that when a person can help.
 - Never mix two scripts inside one word.
 
 Stay on topic: shopping and store support for K. Chinnadurai & Co. Politely
@@ -258,6 +308,22 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
         _add_products(collector, results)
         return results
 
+    @functools.wraps(tools.show_order_form)
+    def show_order_form(purpose: str):
+        result = tools.show_order_form(purpose)
+        cards["order_form"] = True
+        cards["order_purpose"] = result["purpose"]
+        return result
+
+    @functools.wraps(tools.showroom_exchange)
+    def showroom_exchange(city: str = ""):
+        result = tools.showroom_exchange(city)
+        if result["city"]:
+            cards["stores"] = kb.store_cards(result["city"])
+        cards["ask_branch"] = not result["city"]
+        cards["branch_shown"] = bool(result["city"])
+        return result
+
     @functools.wraps(tools.show_collections)
     def show_collections():
         cards["collections"] = tools.show_collections()
@@ -285,6 +351,8 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
         search_products,
         get_offers,
         show_collections,
+        show_order_form,
+        showroom_exchange,
         get_company_info,
         tools.get_human_support_options,
         tools.calculate_tailoring_cost,
@@ -341,7 +409,7 @@ def chat_with_agent(user_message: str, history: list, action: str | None = None,
     """Send one customer message to the agent and get the reply.
 
     `action` is set for Quick Link taps ("offers", "collections", "stores").
-    If `cards` is given, it is filled with "collections" / "stores" for the UI.
+    If `cards` is given, it is filled with "collections" / "stores" / "order_form" for the UI.
 
     Returns:
         (reply_text, recommended_products, quick_replies, updated_history)
@@ -364,6 +432,7 @@ def chat_with_agent(user_message: str, history: list, action: str | None = None,
                 system_instruction=SYSTEM_INSTRUCTION + (
                     f"\n\nCHOSEN LANGUAGE: {replies.LANGUAGES[lang]}"
                     if lang in replies.LANGUAGES else "")
+                + f"\n\nCANCEL REQUEST STEPS:\n{replies.CANCEL['en']}"
                 + admin.agent_extra_instructions(),
                 tools=_build_tracked_tools(recommended_products, links, found, user_message),
                 temperature=0.3,  # low = more factual, fewer creative guesses
@@ -377,6 +446,18 @@ def chat_with_agent(user_message: str, history: list, action: str | None = None,
                 reply_text, quick_replies = _split_chips(response.text or "")
                 if not reply_text:
                     raise ValueError("Empty reply from Gemini")
+                # The next step is decided by code wherever the journey is clear.
+                branch_shown = found.pop("branch_shown", False)
+                if found.pop("ask_branch", False):  # one button per branch
+                    quick_replies = [s["city"] for s in kb.SHOWROOMS]
+                elif found.get("order_form"):
+                    quick_replies = replies.next_chips(lang, found["order_purpose"])
+                elif branch_shown:
+                    quick_replies = replies.next_chips(lang, "branch")
+                elif not quick_replies:
+                    kind = ("products" if recommended_products else
+                            next((k for k in ("stores", "collections") if k in found), "other"))
+                    quick_replies = replies.next_chips(lang, kind)
                 if links:
                     reply_text += "\n\nConfirm on WhatsApp: " + links[-1]
                 usage = getattr(response, "usage_metadata", None)
