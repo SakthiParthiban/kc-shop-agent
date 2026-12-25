@@ -356,11 +356,11 @@ function OrderTrack({ lang }) {
   }
 
   const r = state.result
-  const field = 'min-w-0 flex-1 rounded-md border border-[#DCDBD5] bg-white px-3 py-2 text-sm text-[#2E1F1F] outline-none focus:border-[#D7116A]'
+  const field = 'w-full min-w-0 rounded-md border border-[#DCDBD5] bg-white px-3 py-2 text-sm text-[#2E1F1F] outline-none focus:border-[#D7116A]'
   if (r) {
     const step = STAGE_STEP[r.stage]
     return (
-      <section className="ml-0 sm:ml-9 rounded-2xl border border-[#DCDBD5] bg-white p-3 text-sm text-[#2E1F1F]">
+      <section className="ml-[52px] max-w-[78%] rounded-2xl border border-[#DCDBD5] bg-white p-3 text-sm text-[#2E1F1F]">
         <p className="font-bold text-[#B00E58]">{r.name}</p>
         <p className={`mt-1 font-medium ${r.stage === 'cancelled' || r.stage === 'returned' ? 'text-[#B3261E]' : ''}`}>{t.stages[r.stage]}</p>
         {step !== undefined && (
@@ -392,10 +392,10 @@ function OrderTrack({ lang }) {
     )
   }
   return (
-    <form onSubmit={submit} className="ml-0 sm:ml-9 space-y-2 rounded-2xl border border-[#DCDBD5] bg-[#F5F4F0] p-3">
-      <div className="flex gap-2">
+    <form onSubmit={submit} className="ml-[52px] max-w-[78%] space-y-2 rounded-2xl border border-[#DCDBD5] bg-[#F5F4F0] p-3">
+      <div className="flex flex-col gap-2">
         <input value={order} onChange={(e) => setOrder(e.target.value)} maxLength={20} inputMode="numeric" placeholder={t.order} aria-label={t.order} className={field} />
-        <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={12} inputMode="numeric" autoComplete="off" placeholder={t.phone} aria-label={t.phone} className={`${field} max-w-[42%]`} />
+        <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={12} inputMode="numeric" autoComplete="off" placeholder={t.phone} aria-label={t.phone} className={`${field}`} />
       </div>
       {state.error && <p role="alert" className="text-xs text-[#B3261E]">{state.error}</p>}
       <button type="submit" disabled={state.busy}
@@ -422,6 +422,7 @@ const NEW_TEXT = {
   tanglish: { button: 'New chat', title: 'Pudhu chat start pannava?', body: 'Ippo irukka chat-um adhula irukka information-um clear aagidum.', minimize: 'Continue chat', close: 'New chat' },
 }
 
+const HEADER_BTN = 'grid size-8 cursor-pointer place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
 function CloseConfirm({ lang, onMinimize, onClose, onCancel }) {
   const t = PAGE ? (NEW_TEXT[lang] ?? NEW_TEXT.en) : (CLOSE_TEXT[lang] ?? CLOSE_TEXT.en)
   useEffect(() => {
@@ -752,7 +753,7 @@ export default function App() {
             </div>
           )}
 
-          <header className={`relative flex h-[74px] shrink-0 items-center gap-2.5 overflow-hidden bg-[#CE0570] text-white ${PAGE ? 'px-[max(20px,calc((100%-860px)/2))]' : 'pl-5 pr-[92px]'}`}>
+          <header className={`relative flex h-[74px] shrink-0 items-center gap-2.5 overflow-hidden bg-[#CE0570] text-white ${PAGE ? 'pl-[max(20px,calc((100%-860px)/2))] pr-[max(112px,calc((100%-860px)/2))]' : 'pl-5 pr-[116px]'}`}>
             <TempleOverlay />
             {LOGO ? (
               <img src={LOGO} alt="K. Chinnadurai & Co" className="relative size-[46px] shrink-0 rounded-full bg-white object-contain p-1" />
@@ -766,16 +767,16 @@ export default function App() {
               <h1 className="truncate text-[17px] leading-tight font-bold min-[400px]:text-lg">Customer Support</h1>
               <p className="truncate text-[11px] text-white/90">Ask us anything, we're here to help!</p>
             </div>
-            <div className={`absolute top-3 flex ${PAGE ? 'right-4 gap-3' : 'right-3 gap-2.5'}`}>
-              {!PAGE && <button type="button" aria-label="Minimize chat" title="Minimize" onClick={() => setOpen(false)} className="cursor-pointer"><Minus className="size-5" /></button>}
-              {!PAGE && <button type="button" aria-label="Open the full chat page" title="Open full chat page" onClick={() => window.open(CHAT_PAGE_URL, LINK_TARGET)} className="cursor-pointer"><ExternalLink className="size-[18px]" /></button>}
+            <div className={`absolute flex ${PAGE ? 'top-1/2 right-4 -translate-y-1/2 gap-3' : 'top-2.5 right-2 gap-1'}`}>
+              {!PAGE && <button type="button" aria-label="Minimize chat" title="Minimize" onClick={() => setOpen(false)} className={HEADER_BTN}><Minus className="size-[18px]" /></button>}
+              {!PAGE && <button type="button" aria-label="Open the full chat page" title="Open full chat page" onClick={() => window.open(CHAT_PAGE_URL, LINK_TARGET)} className={HEADER_BTN}><ExternalLink className="size-4" /></button>}
               {PAGE ? (
                 <button type="button" onClick={() => setConfirmClose(true)}
                   className="cursor-pointer rounded-md border border-white/80 px-3 py-1.5 text-xs font-semibold hover:bg-white/15">
                   {(NEW_TEXT[lang] ?? NEW_TEXT.en).button}
                 </button>
               ) : (
-                <button type="button" aria-label="Close chat" title="Close" onClick={() => setConfirmClose(true)} className="cursor-pointer"><X className="size-5" /></button>
+                <button type="button" aria-label="Close chat" title="Close" onClick={() => setConfirmClose(true)} className={HEADER_BTN}><X className="size-[18px]" /></button>
               )}
             </div>
           </header>
