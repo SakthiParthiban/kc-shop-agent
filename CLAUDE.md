@@ -1,41 +1,58 @@
-# CLAUDE.md — K. Chinnadurai & Co AI Personal Shopper & Concierge (React + FastAPI)
+# CLAUDE.md — K. Chinnadurai & Co AI Shopping Concierge (React + FastAPI)
+
+Last checked against the code: 2026-12-28.
 
 ## 1. Project Overview
-Build a production-grade AI Shopping & Customer Concierge for **K. Chinnadurai & Co** (`https://kchinnaduraiandco.com`), a 56-year-old heritage silk & ethnic wear brand in Tamil Nadu ("Tharathin Thayagam", Est. 1970).
-- **Architecture Goal:** Python FastAPI backend + Modern React (Vite + Tailwind CSS) luxury storefront & floating AI chat concierge widget (ready to embed on Shopify or showcase standalone).
+AI shopping and support concierge ("Samantha") for **K. Chinnadurai & Co** (`https://www.kchinnaduraiandco.com`), a heritage silk and ethnic wear brand from Tamil Nadu ("Tharathin Thayagam", Est. 1970). FastAPI backend + React chat widget, deployed on Vercel (`kc-shop-agent-six.vercel.app`) and embedded in the Shopify store through an iframe.
 
-## 2. Locked Tech Stack & Coding Standards
-- **Backend Language:** Python 3.10+ (Modular, clean, well-commented).
-- **AI SDK & Model:** Official `google-genai` SDK (`from google import genai`, `from google.genai import types`) using **`gemini-3.5-flash-lite`**. NEVER use deprecated `google.generativeai`.
-- **Database:** Built-in `sqlite3` (`catalog.db`) — already synced with 397 live Shopify products (`products` table: `id, title, category, tags, price, available, image_url, product_url`).
-- **API Server:** `fastapi` + `uvicorn` + `pydantic` (CORS enabled for React frontend).
-- **Frontend UI:** **React + Vite + Tailwind CSS + Lucide Icons (`lucide-react`)** — Royal Maroon (`#4A101D` / `#6B1D2F`), Antique Gold (`#C89B3C`), and Warm Ivory (`#FAF6F0`) luxury aesthetic. NO Streamlit, NO plain HTML/CSS files.
-- **Security:** Load `GEMINI_API_KEY` from `.env` via `python-dotenv`. Never hardcode secrets.
+## 2. Working Rules
+- **Do not disturb existing features.** Make the smallest change that solves the request, then check with a build.
+- Never use the deprecated `google.generativeai`; use `google-genai`.
+- Never hardcode secrets. Read them from `.env` / Vercel env variables.
+- Frontend is React + Vite + Tailwind v4 + `lucide-react`. No Streamlit (`demo_app.py` is an old demo).
+- Current widget colours are the store pink (`#CE0570`, `#D7116A`, `#B00E58`) on warm white. Keep them unless asked.
 
-## 3. Target File Architecture
-- `sync_products.py`: (Already built) Syncs live Shopify products into `catalog.db`.
-- `knowledge_base.py`: Verified store policies, showroom addresses, and custom tailoring charges.
-- `tools.py`: Gemini function-calling tools with docstrings (`search_products`, `get_company_info`, `calculate_tailoring_cost`, `book_video_call_lead`, `get_human_support_options`).
-- `agent.py`: Gemini agent (`gemini-3.5-flash-lite`) with tool calling, multi-turn memory, and dynamic follow-up quick-reply chips.
-- `api.py`: FastAPI server exposing `POST /api/chat` and `GET /api/health`.
-- `frontend/`: React + Vite + Tailwind CSS app featuring a luxury brand preview page and an interactive floating AI Concierge chat widget with 3:4 portrait saree cards, quick-reply chips, and WhatsApp booking links.
+## 3. Stack and Files
+- **AI:** `gemini-3.5-flash-lite`, fallback `gemini-3.6-flash` (`GEMINI_FALLBACK_MODELS`). Photo search also uses `gemini-embedding-2`.
+- `api.py`: endpoints `/api/chat`, `/api/chat/image`, `/api/order-status`, `/api/feedback`, `/api/health`; CORS, rate limits, fixed flows for cancel / track / offers.
+- `agent.py`: system prompt, tool calling, retries, quick-reply chips.
+- `tools.py`: product search, offers, collections, company info, tailoring cost, video call lead, order form, showroom exchange.
+- `shopify_live.py`: **live** price and stock from the Shopify Storefront API. Product tools use this.
+- `catalog.db` + `sync_products.py` + `visual_search.py`: local catalogue and image embeddings for photo search.
+- `orders.py`: read-only order lookup (Admin API). Order number and phone never go to the AI.
+- `replies.py`: fixed replies and chips in en, ta, tanglish, hi, te, ml.
+- `knowledge_base.py`: verified policies, showrooms, phone numbers. Source of truth for store facts.
+- `store.py`: MongoDB sessions, rate limits, leads, feedback; optional lead webhook (n8n).
+- `admin.py`: chat logging, admin login, stats, config, click and sales tracking.
+- `frontend/src/App.jsx`: chat widget (`?embed` for the iframe, `?embed&page` for the full page).
+- `frontend/src/Admin.jsx`: admin panel at `/#admin`.
+- `vercel.json`: two services (API + frontend), `frame-ancestors` list for embedding.
 
-## 4. Verified Store Knowledge, Tailoring & Policies
-- **Shipping & Returns:** Free shipping across India on orders above ₹1,000; Worldwide shipping available; COD available below ₹5,000 (non-customizable orders only); Easy returns/exchange up to 7 days.
-- **Custom Tailoring Rates (Website Options):**
-  - Regular Blouse Stitching: ₹500 | Princess Cut Blouse: ₹700 | Padded Option: +₹400
-  - Zip & Go Blouse Stitching: +₹300 | One Minute Ready-to-Wear Saree: +₹200 | Fall & Edge: +₹150
-  - Cotton Inskirt (7 Part): 95 cm ₹270 | 100 cm ₹290 (Ready-made cotton petticoats: ₹250)
-- **Contact & Video Shopping:** Email: `help@kchinnaduraiandco.com` | WhatsApp: `+91 94882 02320` / `+91 73976 52555` | Offers live **Video Call Shopping** (10:00 AM – 8:00 PM IST).
-- **Showroom Branches (6 Locations):**
-  1. **Eral (1970):** 5/1, Sivan Kovil Keezha Theru, Opp. Eral Bus Stand, Eral – 628801
-  2. **Tiruchendur (2016):** 130, North Car Street, Tiruchendur – 628215
-  3. **Thoothukudi (2020):** Toovipuram Main Road, Thoothukudi – 628001
-  4. **Chennai (2024):** Velachery Main Road, Ramnagar, Palaniappa Nagar, Chennai – 600073
-  5. **Tirunelveli (2025):** 9, Thiruvananthapuram Road, Vannarpettai, Tirunelveli – 627003
-  6. **Dindigul (2026):** Palani Rd, Opp. KT Super Speciality Hospital, Byepass Junction, Dindigul – 624002
+## 4. Brand Assets (`frontend/public/`)
+- `avatar-face.webp` (256x256): robot picture in chat messages.
+- `launcher-face.webp` (512x512): robot picture on the round chat button.
+- `logo.ico` (16, 32, 48, 64, 128): round KC logo for the chat header and browser tab.
+- The assistant keeps the name **Samantha**.
+- `avater.webp`, `image.webp`, `assistant.svg`, `favicon.svg`, `icons.svg` are not used by the widget.
 
-## 5. Strict AI Guardrails
-1. **Zero Hallucination:** NEVER invent product names, prices, or links. Only recommend in-stock (`available = 1`) products returned by `search_products()`. Exclude inskirts/petticoats from general `"saree"` searches unless explicitly requested, and sort `price DESC` when `max_price` is given.
-2. **Language:** Reply naturally in English, Thanglish, or Tamil matching the customer's language.
-3. **Cross-Selling & Escalation:** Suggest matching accessories/inskirts when relevant; for bridal queries, custom orders, or budgets above ₹5,000, proactively recommend **Video Call Shopping** or offer to book a callback via `book_video_call_lead()`.
+## 5. Env Variables
+`GEMINI_API_KEY`, `GEMINI_FALLBACK_MODELS`, `MONGODB_URI`, `LEAD_WEBHOOK_URL`, `DAILY_CAP`, `HOURLY_CAP`, `ADMIN_SECRET`, `ADMIN_PASSWORD`, `TECH_PASSWORD`, `SHOPIFY_DOMAIN`, `SHOPIFY_STOREFRONT_PRIVATE_TOKEN`, `SHOPIFY_ADMIN_TOKEN` (or `SHOPIFY_CLIENT_ID` + `SHOPIFY_CLIENT_SECRET`), `SHOPIFY_ADMIN_API_VERSION`, `SHOPIFY_WEBHOOK_SECRET`, `VS_EXACT_SCORE`, `VS_SIMILAR_SCORE`.
+
+## 6. Store Facts (as in `knowledge_base.py` / `tools.py`)
+- Free shipping in India above ₹1,000; worldwide shipping; 5–7 business days.
+- COD below ₹5,000, not for customised orders. Website also shows: pay ₹199 now, rest on delivery.
+- Exchange within 7 days with bill and tag, folding undisturbed. No exchange for white, stitched or custom items.
+- Support: call `+91 94882 02320`, WhatsApp `+91 63841 11286`, `help@kchinnaduraiandco.com`.
+- Showrooms (6): Eral, Tiruchendur, Thoothukudi, Chennai, Tirunelveli, Dindigul. 9 AM to 10 PM.
+- Zip & Go: ₹800 (our saree) / ₹1,200 (other). One Minute Saree: ₹800 with blouse / ₹600 saree only.
+- Gold House: `+91 70944 51476`. The chat gives no live gold rate yet.
+
+## 7. AI Guardrails
+1. Never invent product names, prices, links, stock or policies. Recommend only in-stock results from the tools.
+2. "saree" search excludes half sarees, frocks and inskirts. With `max_price`, sort highest first.
+3. Reply in English by default, or in the customer's language (Tamil, Thanglish etc.).
+4. For bridal, bulk, custom or above ₹5,000, also suggest Video Call Shopping.
+
+## 8. To Confirm With the Store
+- Video call hours: the earlier CLAUDE.md said 10:00 AM – 8:00 PM; the booking page plan says 10:30 AM – 6:30 PM.
+- Tailoring charges: the earlier CLAUDE.md listed Zip & Go +₹300 and One Minute +₹200; the code uses the values in section 6.

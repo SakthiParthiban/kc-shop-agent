@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   ArrowUpRight, CheckCheck, ChevronLeft, ChevronRight, ExternalLink, Headset, ImagePlus, Minus, Package,
   ShieldCheck, Sparkle, Store, Tag, Truck, User, X, ThumbsDown, ThumbsUp, RotateCcw,
@@ -38,7 +39,7 @@ async function compressImage(file, maxSide = 1280) {
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('compress'))), 'image/jpeg', 0.85))
 }
 
-// Samantha's photos, in frontend/public: square, already cropped to the face.
+// Samantha's robot picture, in frontend/public: square, safe inside a round mask.
 const AVATAR_SRC = '/avatar-face.webp' // chat avatar
 const LAUNCHER_SRC = '/launcher-face.webp' // round chat button
 const LAUNCHER_SIZE = 60 // px
@@ -207,15 +208,19 @@ function TempleOverlay() {
   )
 }
 
-function ProductCard({ product }) {
+function ProductCard({ product, onView }) {
   const off = product.compare_at_price > product.price
     ? Math.round((1 - product.price / product.compare_at_price) * 100) : 0
   return (
     <article className="flex w-36 shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-[#DCDBD5] bg-white">
       <div className="relative aspect-[3/4] w-full shrink-0 overflow-hidden bg-[#EFEEE9]">
-        {isWebUrl(product.image_url) && (
+        {isWebUrl(product.image_url) && (isWebUrl(product.product_url) ? (
+          <a href={product.product_url} target={LINK_TARGET} rel="noopener noreferrer" onClick={onView} className="absolute inset-0">
+            <img src={product.image_url} alt={product.title} loading="lazy" className="size-full object-cover" />
+          </a>
+        ) : (
           <img src={product.image_url} alt={product.title} loading="lazy" className="absolute inset-0 size-full object-cover" />
-        )}
+        ))}
       </div>
       <div className="flex flex-1 flex-col gap-1 p-2">
         <h3 className="line-clamp-2 min-h-[33px] text-xs leading-snug text-[#2E1F1F]" title={product.title}>{product.title}</h3>
@@ -229,7 +234,7 @@ function ProductCard({ product }) {
           )}
         </div>
         {isWebUrl(product.product_url) && (
-          <a href={product.product_url} target={LINK_TARGET} rel="noopener noreferrer"
+          <a href={product.product_url} target={LINK_TARGET} rel="noopener noreferrer" onClick={onView}
             className="flex items-center justify-center gap-1 rounded-md bg-[#1A7A3C] py-1.5 text-[10px] font-bold text-white uppercase hover:bg-[#135C2D]">
             View &amp; Buy <ArrowUpRight className="size-3.5" />
           </a>
@@ -554,7 +559,7 @@ function CloseConfirm({ lang, onMinimize, onClose, onCancel }) {
   )
 }
 
-function Message({ message, onVote, chips, onChip, lang }) {
+function Message({ message, onVote, chips, onChip, onView, lang }) {
   if (message.role === 'user') {
     return (
       <div className="flex justify-end gap-2">
@@ -590,7 +595,7 @@ function Message({ message, onVote, chips, onChip, lang }) {
       </div>
       {message.products?.length > 0 && (
         <Carousel>
-          {message.products.map((p) => <ProductCard key={p.product_url} product={p} />)}
+          {message.products.map((p) => <ProductCard key={p.product_url} product={p} onView={onView} />)}
         </Carousel>
       )}
       {message.orderForm && <OrderTrack lang={lang} purpose={message.orderPurpose} />}
@@ -837,6 +842,34 @@ export default function App() {
     setOpen(false)
   }
 
+  // Going to a product page: minimize first (saved right away), so the next page opens with the chat closed.
+  function viewProduct() {
+    if (!PAGE) flushSync(() => setOpen(false))
+  }
+
+  // Drag the closed chat button on the website. The button lives in an iframe, so
+  // the Shopify page moves it (theme snippet kc-chat-position.liquid).
+  const drag = useRef(null)
+  const dragged = useRef(false)
+
+  function startDrag(event) {
+    dragged.current = false
+    if (!EMBED || PAGE || open || event.button !== 0) return
+    drag.current = { x: event.screenX, y: event.screenY }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function moveDrag(event, done = false) {
+    if (!drag.current) return
+    const dx = event.screenX - drag.current.x
+    const dy = event.screenY - drag.current.y
+    if (dragged.current || Math.hypot(dx, dy) > 8) { // a small shake is still a tap
+      dragged.current = true
+      window.parent.postMessage({ type: 'kc-drag', dx, dy, done }, '*')
+    }
+    if (done) drag.current = null
+  }
+
   const chips = !loading ? messages.at(-1)?.chips : null
   const lastUserId = messages.findLast((m) => m.role === 'user')?.id
 
@@ -861,7 +894,7 @@ export default function App() {
           <header className={`relative flex h-[74px] shrink-0 items-center gap-2.5 overflow-hidden bg-[#CE0570] text-white ${PAGE ? 'pl-[max(20px,calc((100%-860px)/2))] pr-[max(112px,calc((100%-860px)/2))]' : 'pl-5 pr-[116px]'}`}>
             <TempleOverlay />
             {LOGO ? (
-              <img src={LOGO} alt="K. Chinnadurai & Co" className="relative size-[46px] shrink-0 rounded-full bg-white object-contain p-1" />
+              <img src={LOGO} alt="K. Chinnadurai & Co" className="relative size-[46px] shrink-0 rounded-full border-2 border-white object-cover" />
             ) : (
               <div className="relative grid size-[46px] shrink-0 place-items-center rounded-full bg-white">
                 <span className="text-xl font-bold text-[#CE0570]">KC</span>
@@ -889,7 +922,7 @@ export default function App() {
           <div ref={scrollRef} aria-live="polite" className={`relative flex-1 space-y-3 overflow-y-auto pt-5 pb-2 [scrollbar-width:thin] ${PAGE ? 'px-[max(16px,calc((100%-860px)/2))]' : 'px-4'}`}>
             {messages.map((m, i) => (
               <div key={m.id} data-last-user={m.id === lastUserId ? '' : undefined} className="space-y-3">
-                <Message message={m} lang={lang} onVote={vote} chips={i === messages.length - 1 ? chips : null}
+                <Message message={m} lang={lang} onVote={vote} onView={viewProduct} chips={i === messages.length - 1 ? chips : null}
                   onChip={(chip) => (chip === 'Video Call Shopping' ? window.open(VIDEO_CALL_URL, LINK_TARGET)
                     : chip === 'WhatsApp us' ? window.open(`https://wa.me/91${SUPPORT_WHATSAPP}`, '_blank') : send(chip))} />
                 {m.askLang && !lang && (
@@ -971,10 +1004,12 @@ export default function App() {
         </div>
       )}
 
-      {!PAGE && <button type="button" aria-label={open ? 'Minimize chat' : 'Open chat'} onClick={() => setOpen(!open)}
+      {!PAGE && <button type="button" aria-label={open ? 'Minimize chat' : 'Open chat'} onClick={() => { if (!dragged.current) setOpen(!open) }}
+        onPointerDown={startDrag} onPointerMove={moveDrag}
+        onPointerUp={(e) => moveDrag(e, true)} onPointerCancel={(e) => moveDrag(e, true)}
         style={{ width: LAUNCHER_SIZE, height: LAUNCHER_SIZE }}
-        className={`fixed cursor-pointer overflow-hidden rounded-full border-2 border-white bg-[#EFEEE9] shadow-[0_2px_6px_rgba(0,0,0,0.3)] transition hover:scale-105 ${EMBED ? 'right-[11px] bottom-[11px]' : 'right-[18px] bottom-[28px]'}`}>
-        <img src={LAUNCHER_SRC} alt="" className="size-full object-cover" />
+        className={`fixed cursor-pointer touch-none overflow-hidden rounded-full border-2 border-white bg-[#EFEEE9] shadow-[0_2px_6px_rgba(0,0,0,0.3)] transition hover:scale-105 ${EMBED ? 'right-[11px] bottom-[11px]' : 'right-[18px] bottom-[28px]'}`}>
+        <img src={LAUNCHER_SRC} alt="" draggable={false} className="size-full object-cover" />
       </button>}
     </main>
   )
