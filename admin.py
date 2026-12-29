@@ -74,11 +74,26 @@ def log_chat(path, req, res, status, ms):
             "photo": path.endswith("/image"), "budget": budget_of(str(req.get("message") or "")),
             # a photo's first match is the closest one to what was searched
             "categories": categories_of([p["title"] for p in (products[:1] if path.endswith("/image") else products)])}
+    if req.get("image"):
+        turn["image"] = req["image"]
     db().conversations.update_one({"_id": sid}, {
         "$push": {"messages": {"$each": [turn], "$slice": -200}},
         "$set": {"updated": now(), "ref": ref_of(sid), "lang": str(req.get("lang") or "en")[:10]}}, upsert=True)
     if failed:
         db().system_logs.insert_one({"at": now(), "path": path, "status": status, "session_id": sid})
+
+
+def thumbnail(body: bytes) -> str:
+    """A small copy of the customer's photo, so the admin chat can show it."""
+    found = re.search(rb'name="file"; filename="[^\r\n]*\r\n(?:[^\r\n]+\r\n)*\r\n(.*?)\r\n--', body, re.S)
+    if not found:
+        return ""
+    try:
+        import visual_search
+        small = visual_search.to_jpeg(found[1], max_side=360, quality=65)
+    except Exception:  # not a picture we accept
+        return ""
+    return "data:image/jpeg;base64," + base64.b64encode(small).decode()
 
 
 class ChatLogger:
@@ -115,6 +130,7 @@ class ChatLogger:
                                 rb'name="(session_id|message|lang)"\r\n\r\n(.*?)\r\n--', bytes(req), re.S)}
                         if path.endswith("/image"):
                             q["message"] = f"[Photo] {q.get('message', '')}".strip()
+                            q["image"] = thumbnail(bytes(req))
                         await run_in_threadpool(log_chat, path, q, json.loads(res), status[0],
                                                 int((time.time() - start) * 1000))
                     except Exception as error:  # logging must never break the chat
@@ -201,17 +217,40 @@ TERMS = {
 }
 
 
+def catalogue():
+    """title or URL handle -> photo and link, so the admin can show products as pictures."""
+    rows = []
+    try:  # includes sold-out items that old chats mention
+        con = sqlite3.connect(f"file:{(Path(__file__).parent / 'catalog.db').as_posix()}?mode=ro", uri=True)
+        rows = con.execute("SELECT title, image_url, product_url FROM products").fetchall()
+        con.close()
+    except sqlite3.Error:
+        pass
+    try:  # live data is newer, so it wins
+        import shopify_live
+        rows += [(p["title"], p["image_url"], p["product_url"]) for p in shopify_live.all_in_stock()]
+    except Exception as error:
+        print("admin catalogue:", type(error).__name__)
+    found = {}
+    for title, image, url in rows:
+        item = {"title": title, "image": image, "url": url}
+        found[title] = found[(url or "").rstrip("/").split("/")[-1]] = item
+    return found
+
+
 @router.get("/stats")
 def stats(days: int = 30, role=Depends(user)):
     since = now() - timedelta(days=max(1, min(days, 365)))
     daily, langs, top = Counter(), Counter(), Counter()
     terms = {k: Counter() for k in TERMS}
     chats = turns = failed = photos = 0
+    daily_chats = Counter()
     categories, budgets, photo_top = Counter(), Counter(), Counter()
     for c in db().conversations.find({"updated": {"$gte": since}}).sort("updated", -1).limit(5000):
         messages = [m for m in c["messages"] if m["at"] >= since]
         chats += 1
         turns += len(messages)
+        daily_chats.update({m["at"].astimezone(IST).strftime("%m-%d") for m in messages})
         langs[c.get("lang", "en")] += 1
         for m in messages:
             daily[m["at"].astimezone(IST).strftime("%m-%d")] += 1
@@ -226,17 +265,19 @@ def stats(days: int = 30, role=Depends(user)):
             words = set(re.findall(r"[a-z]+", m["user"].lower()))
             for group, names in TERMS.items():
                 terms[group].update(words.intersection(names))
+    clicked = Counter(c["title"] for c in db().clicks.find({"at": {"$gte": since}})).most_common(10)
+    shop = catalogue()
     return {
         "conversations": chats, "messages": turns, "recommended": sum(top.values()), "failed": failed,
         "up": db().feedback.count_documents({"at": {"$gte": since}, "helpful": True}),
         "down": db().feedback.count_documents({"at": {"$gte": since}, "helpful": False}),
-        "leads": db().leads.count_documents({"created_at": {"$gte": since}}),
         "whatsapp": len(db().wa_clicks.distinct("ref", {"at": {"$gte": since}})),
         "photos": photos, "categories": categories.most_common(10), "budgets": budgets.most_common(),
-        "photo_top": photo_top.most_common(10),
-        "clicked": Counter(c["title"] for c in db().clicks.find({"at": {"$gte": since}})).most_common(10),
-        "daily": sorted(daily.items()), "languages": langs.most_common(), "top": top.most_common(10),
+        "photo_top": photo_top.most_common(10), "clicked": clicked,
+        "daily": sorted(daily.items()), "daily_chats": sorted(daily_chats.items()),
+        "languages": langs.most_common(), "top": top.most_common(10),
         "terms": {k: v.most_common(8) for k, v in terms.items()},
+        "products": {t: shop[t] for t, _ in top.most_common(10) + photo_top.most_common(10) + clicked if t in shop},
     }
 
 
@@ -255,6 +296,9 @@ def conversation(sid: str, role=Depends(user)):
     c = db().conversations.find_one({"_id": sid})
     if not c:
         raise HTTPException(404, "No saved chat for this session")
+    shop = catalogue()
+    for m in c["messages"]:
+        m["products"] = [{**shop.get(p["title"], {}), **p} for p in m["products"]]
     return c
 
 

@@ -228,7 +228,9 @@ def describe_match(result: dict) -> str:
     kind = "exact" if result["match_type"] == "exact" else "similar, not exact"
     return (
         f"[The customer sent a photo. Visual search found these in-stock products, best first, "
-        f"match is {kind}: {items}. Product cards are shown to the customer.]"
+        f"match is {kind}: {items}. Product cards are shown to the customer."
+        + ("" if kind == "exact" else " These are look-alikes: never say any of them is the saree in the photo.")
+        + "]"
     )
 
 
@@ -382,6 +384,13 @@ def chat_image(
             reply, products, quick_replies, cards = run_agent(
                 f"{note}\nCustomer's message: {text}", session_id, history, lang=lang
             )
+            # Only look-alikes were found, and the agent picked among them: say so in
+            # fixed words and show every look-alike, not one presented as "that saree".
+            shown = {p["title"] for p in result["products"]}
+            if (result["match_type"] == "similar" and products and not cards
+                    and {p["title"] for p in products} <= shown):
+                reply = replies.PHOTO.get(lang, {}).get("similar", result["reply"])
+                products = result["products"]
             # If the agent ran its own search (e.g. "under 1000"), show those instead.
             return ChatResponse(
                 reply=reply,
