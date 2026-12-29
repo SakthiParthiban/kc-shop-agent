@@ -69,8 +69,8 @@ JOB_VACANCY = "For job vacancy details, please contact +91 63841 11315."
 
 STITCHING = (
     "Zip & Go and One Minute Saree stitching is available at all our branches. "
-    "Zip & Go stitching charge: Rs.800 for a saree bought from us, Rs.1,200 for other sarees. "
-    "One Minute Saree: Rs.800 for saree and blouse stitching, Rs.600 for the saree only. "
+    "For a saree bought from us: Zip & Go is Rs.300 extra and One Minute Saree is Rs.200 extra. "
+    "Zip & Go for a saree not bought from us is Rs.1,200. "
     "Ready in 2 to 3 days when ordered at the shop, 5 to 7 days for online / courier orders."
 )
 PRE_PLEATING = (

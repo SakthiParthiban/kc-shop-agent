@@ -162,7 +162,9 @@ ANTI-HALLUCINATION RULES
 - NEVER invent or guess product names, prices, links, stock, addresses or
   policies. Only mention products that search_products() returned in this
   conversation, and use their exact titles and prices.
-- We do not stock men's wear online; say so plainly. For other types, if a
+- Never state a lowest or starting price unless a tool result in this turn gave
+  it. If it has "real_lowest_price_for_this_search", quote exactly that figure.
+- We do not stock men's wear online (no dhotis or shirts); say so plainly. For other types, if a
   search is empty, say you could not find it in stock right now. Do not search for a different
   product type unless the customer agrees.
 - Results marked "match": "closest in stock, not exact": say in a few words
@@ -230,6 +232,9 @@ WANTING TO BUY ("where / how can I order sarees?")
 TAILORING AND BOOKING
 - For any stitching, blouse, fall and edge or inskirt cost, ALWAYS call
   calculate_tailoring_cost(). Show the items and total, and mention its notes.
+- If the tool result has "price_card", a card with every option and price is
+  shown under your reply. Write at most 2 short sentences: the price they asked
+  about, what it is, and when it is ready. Never list the other options.
 - For a video call request, never ask for a name or phone number. Give the
   WhatsApp number +91 63841 11286 to fix a time.
 - When relevant, suggest a matching inskirt or stitching option for a saree.
@@ -330,7 +335,12 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
             return []  # no more options
         close = tools.search_close(query, max_price, min_price)
         _add_products(collector, close)
-        return [{**p, "match": "closest in stock, not exact"} for p in close]
+        results = [{**p, "match": "closest in stock, not exact"} for p in close]
+        prices = [p["price"] for p in tools.find_all(query)] if max_price else []
+        if prices and min(prices) > max_price:
+            results.append({"nothing_within_budget": max_price,
+                            "real_lowest_price_for_this_search": min(prices)})
+        return results
 
     @functools.wraps(tools.product_details)
     def product_details(name: str):
@@ -344,6 +354,18 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
         _add_products(collector, results[:tools.MAX_RESULTS])
         _add_products(cards.setdefault("more", []), results[tools.MAX_RESULTS:])
         return results[:tools.MAX_RESULTS]
+
+    @functools.wraps(tools.calculate_tailoring_cost)
+    def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False,
+                                 one_minute_saree: bool = False, fall_and_edge: bool = False,
+                                 padded: bool = False, inskirt_size: str = "none",
+                                 other_saree: bool = False):
+        result = tools.calculate_tailoring_cost(blouse_type, zip_and_go, one_minute_saree,
+                                                fall_and_edge, padded, inskirt_size, other_saree)
+        if (zip_and_go or one_minute_saree) and not other_saree:
+            cards["tailoring"] = tools.tailoring_card()
+            result["price_card"] = "shown under your reply"
+        return result
 
     @functools.wraps(tools.show_order_form)
     def show_order_form(purpose: str):
@@ -394,7 +416,7 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
         showroom_exchange,
         get_company_info,
         tools.get_human_support_options,
-        tools.calculate_tailoring_cost,
+        calculate_tailoring_cost,
     ]
 
 
@@ -421,6 +443,13 @@ def _is_retryable(error: Exception) -> bool:
 # ----------------------------------------------------------------------------
 # Main function used by the CLI and api.py
 # ----------------------------------------------------------------------------
+def _fix_town(text: str, asked: str) -> str:
+    """The model sometimes writes Erode (ஈரோடு) for our Eral (ஏரல்) showroom."""
+    if "ஈரோடு" in asked or "erode" in asked.lower():
+        return text  # the customer asked about Erode itself
+    return text.replace("ஈரோடு", "ஏரல்")
+
+
 def shown_note(products: list) -> str:
     """The cards the customer can see first, so "that one" works later."""
     if not products:
@@ -513,6 +542,8 @@ def chat_with_agent(user_message: str, history: list, action: str | None = None,
                     print(f"[usage] model={model} in={usage.prompt_token_count} "
                           f"out={usage.candidates_token_count}", file=sys.stderr)
                 # "See more" items go after everything the reply talks about.
+                reply_text = _fix_town(reply_text, user_message)
+                quick_replies = [_fix_town(c, user_message) for c in quick_replies]
                 _add_products(recommended_products, found.pop("more", []))
                 if cards is not None:
                     cards.update(found)

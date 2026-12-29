@@ -213,6 +213,7 @@ class ChatResponse(BaseModel):
     quick_replies: list[str]
     collections: list = []
     stores: list = []
+    tailoring: list = []  # price card for stitching questions
     order_form: bool = False  # the chat shows the order form
     order_purpose: str = "track"  # track | details | return | exchange
 

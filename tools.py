@@ -525,13 +525,27 @@ def get_human_support_options() -> dict:
 # Tool 4: calculate_tailoring_cost   (rates from CLAUDE.md, section 4)
 # ----------------------------------------------------------------------------
 BLOUSE_RATES = {"regular": 500, "princess": 700}
-ZIP_AND_GO_RATES = {"our_saree": 800, "other_saree": 1200}
-ONE_MINUTE_RATES = {"saree_and_blouse": 800, "saree_only": 600}
+ZIP_AND_GO_RATES = {"our_saree": 300, "other_saree": 1200}  # our_saree: website price
+ONE_MINUTE_RATE = 200  # website price
 INSKIRT_RATES = {
     "95": ("Cotton Inskirt 7 Part (95 cm)", 270),
     "100": ("Cotton Inskirt 7 Part (100 cm)", 290),
     "readymade": ("Ready-made Cotton Petticoat", 250),
 }
+
+
+def tailoring_card() -> list[dict]:
+    """The product page's Tailoring Details popup, as groups for the chat card."""
+    return [
+        {"title": "Blouse Stitching", "note": "Choose any one", "rows": [
+            {"name": "Zip & Go", "price": ZIP_AND_GO_RATES["our_saree"]},
+            {"name": "One Minute", "price": ONE_MINUTE_RATE},
+            {"name": "Blouse"}]},
+        {"title": "Fall and Edges", "rows": [{"name": "Fall and Edge", "price": 150}]},
+        {"title": "Inskirt - 7 Part", "rows": [
+            {"name": "100 cm", "price": INSKIRT_RATES["100"][1]},
+            {"name": "95 cm", "price": INSKIRT_RATES["95"][1]}]},
+    ]
 
 
 def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False,
@@ -558,6 +572,16 @@ def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False
         "items" (list of {"name", "price"}), "total_extra_cost" (int, Rupees)
         and "notes" (list of str: choices that were NOT charged, and why).
     """
+    if zip_and_go and one_minute_saree:
+        # Two different ways to ready-pleat one saree, so never one total.
+        rest = (fall_and_edge, padded, inskirt_size, other_saree)
+        return {
+            "options": [calculate_tailoring_cost(blouse_type, True, False, *rest),
+                        calculate_tailoring_cost(blouse_type, False, True, *rest)],
+            "notes": ["Zip & Go and One Minute Saree are two separate services. "
+                      "Give each price on its own, do not add them, and ask which one they want."],
+        }
+
     items, notes = [], []
 
     def add(name, price):
@@ -565,7 +589,7 @@ def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False
 
     blouse = (blouse_type or "none").lower().strip()
     has_blouse = False
-    service = zip_and_go or one_minute_saree  # their price includes the stitching
+    service = zip_and_go or one_minute_saree
     for key, price in BLOUSE_RATES.items():
         if key in blouse and service:
             has_blouse = True
@@ -578,7 +602,12 @@ def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False
     if not has_blouse and blouse not in ("", "none"):
         notes.append(f"Unknown blouse type '{blouse_type}'. Choose regular or princess.")
 
-    if padded:
+    if service and (has_blouse or padded):
+        notes.append("The website offers Zip & Go, One Minute or Blouse as one choice. The price for "
+                     "both together is not confirmed: say blouse stitching is not included in this "
+                     "amount and our team can confirm it.")
+
+    if padded and not service:
         if has_blouse:
             add("Padded Option", 400)
         else:
@@ -588,10 +617,7 @@ def calculate_tailoring_cost(blouse_type: str = "none", zip_and_go: bool = False
         add("Zip & Go Stitching",
             ZIP_AND_GO_RATES["other_saree" if other_saree else "our_saree"])
     if one_minute_saree:
-        if has_blouse:
-            add("One Minute Saree (saree and blouse)", ONE_MINUTE_RATES["saree_and_blouse"])
-        else:
-            add("One Minute Saree (saree only)", ONE_MINUTE_RATES["saree_only"])
+        add("One Minute Saree", ONE_MINUTE_RATE)
     if service:
         notes.append("Ready in 2 to 3 days from the shop, 5 to 7 days for online / courier orders.")
     if fall_and_edge:

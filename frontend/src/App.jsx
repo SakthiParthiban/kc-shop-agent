@@ -563,6 +563,33 @@ function CloseConfirm({ lang, onMinimize, onClose, onCancel }) {
   )
 }
 
+function TailoringCard({ groups, lang }) {
+  const tamil = lang === 'ta'
+  return (
+    <div className="ml-[52px] max-w-[270px] overflow-hidden rounded-2xl border border-[#F2C9DA] bg-white text-[#2E1F1F]">
+      <p className="bg-[#CE0570] px-3.5 py-2 text-sm font-bold text-white">
+        {tamil ? 'தையல் விலை விவரம்' : 'Tailoring Details'}
+      </p>
+      {groups.map((group) => (
+        <div key={group.title} className="border-b border-[#F6E3EB] px-3.5 py-2">
+          <p className="text-[10px] font-bold tracking-wide text-[#B00E58] uppercase">
+            {group.title}{group.note && <span className="font-normal normal-case"> · {group.note}</span>}
+          </p>
+          {group.rows.map((row) => (
+            <div key={row.name} className="flex justify-between gap-3 py-0.5 text-sm">
+              <span>{row.name}</span>
+              {row.price && <span className="font-bold">+ ₹{row.price}</span>}
+            </div>
+          ))}
+        </div>
+      ))}
+      <p className="bg-[#FCE7F0] px-3.5 py-2 text-[11px]">
+        {tamil ? 'Product page-ல் Customise அழுத்தி தேர்வு செய்யலாம்' : 'Select with Customise on the product page'}
+      </p>
+    </div>
+  )
+}
+
 const PAGE_SIZE = 4 // product cards shown at once
 
 function Message({ message, onVote, chips, onChip, onView, lang }) {
@@ -616,6 +643,7 @@ function Message({ message, onVote, chips, onChip, onView, lang }) {
           )}
         </>
       )}
+      {message.tailoring?.length > 0 && <TailoringCard groups={message.tailoring} lang={lang} />}
       {message.orderForm && <OrderTrack lang={lang} purpose={message.orderPurpose} />}
       {message.collections?.length > 0 && <CollectionLinks collections={message.collections} />}
       {message.stores?.length > 0 && (
@@ -730,7 +758,7 @@ export default function App() {
       if (session !== sessionId.current) return // chat was closed meanwhile
       add({
         role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,
-        collections: data.collections, stores: data.stores, orderForm: data.order_form, orderPurpose: data.order_purpose, fromApi: true,
+        collections: data.collections, stores: data.stores, tailoring: data.tailoring, orderForm: data.order_form, orderPurpose: data.order_purpose, fromApi: true,
       })
     } catch {
       if (session !== sessionId.current) return
@@ -781,7 +809,7 @@ export default function App() {
       if (session !== sessionId.current) return // chat was closed meanwhile
       add({
         role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,
-        collections: data.collections, stores: data.stores, orderForm: data.order_form,
+        collections: data.collections, stores: data.stores, tailoring: data.tailoring, orderForm: data.order_form,
         orderPurpose: data.order_purpose, fromApi: true,
       })
     } catch {
