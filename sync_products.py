@@ -4,115 +4,95 @@ sync_products.py
 Step 1 of the K. Chinnadurai & Co AI Shopping Agent.
 
 What this script does:
-  1. Fetches ALL live products from the Shopify store's public
-     `/products.json` endpoint (page=1, 2, 3 ... until a page comes back empty).
-  2. Cleans each product (strips HTML, picks lowest price, works out stock).
-  3. Saves everything into a local SQLite database: `catalog.db`.
-  4. Prints a short test report (total synced + 5 sample products).
+  1. Fetches all products from the Shopify Storefront API (same as shopify_live.py).
+  2. Cleans each product and saves it into `catalog.db`.
+  3. Prints a short test report.
 
 Run it:
-    pip install requests
     python sync_products.py
-
-Re-running is safe: the table is fully refreshed each time, so products
-that were removed from the store also disappear from catalog.db.
 """
 
 import html
 import json
 import re
 import sqlite3
-import time
 from datetime import datetime, timezone
 
-import requests
+import shopify_live
 
 # ----------------------------------------------------------------------------
 # Settings
 # ----------------------------------------------------------------------------
 STORE_URL = "https://kchinnaduraiandco.com"
-PRODUCTS_ENDPOINT = f"{STORE_URL}/products.json"
 DB_PATH = "catalog.db"
-
-PAGE_SIZE = 250          # Shopify allows a maximum of 250 products per page
-MAX_PAGES = 200          # Safety stop so we never loop forever
-REQUEST_TIMEOUT = 30     # Seconds to wait for each request
-MAX_RETRIES = 3          # Retry a failed page this many times
-PAUSE_BETWEEN_PAGES = 0.5  # Be polite to the server
-
-# A normal browser User-Agent, so the request is not blocked as a "bot".
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json",
-    "Accept-Language": "en-IN,en;q=0.9",
-}
 
 
 # ----------------------------------------------------------------------------
 # Step A: Fetch products from Shopify (with pagination)
 # ----------------------------------------------------------------------------
-def fetch_page(session: requests.Session, page: int) -> list:
-    """Download one page of products. Retries a few times if it fails."""
-    params = {"limit": PAGE_SIZE, "page": page}
+QUERY = """
+query($after: String) {
+  products(first: 20, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      id title handle productType vendor description createdAt updatedAt
+      featuredImage { url }
+      variants(first: 10) {
+        nodes { id title sku availableForSale price { amount } compareAtPrice { amount } }
+      }
+    }
+  }
+}
+"""
 
-    for attempt in range(1, MAX_RETRIES + 1):
-        try:
-            response = session.get(
-                PRODUCTS_ENDPOINT,
-                params=params,
-                headers=HEADERS,
-                timeout=REQUEST_TIMEOUT,
-            )
 
-            # 429 = "too many requests" -> wait a bit and try again
-            if response.status_code == 429:
-                wait = 2 * attempt
-                print(f"  Rate limited on page {page}. Waiting {wait}s...")
-                time.sleep(wait)
-                continue
+def number(gid: str) -> int:
+    """'gid://shopify/Product/123' -> 123"""
+    return int(gid.rsplit("/", 1)[-1])
 
-            response.raise_for_status()
-            return response.json().get("products", [])
 
-        except (requests.RequestException, ValueError) as error:
-            print(f"  Page {page}, attempt {attempt}/{MAX_RETRIES} failed: {error}")
-            if attempt == MAX_RETRIES:
-                raise  # Give up: better to fail loudly than save a partial catalog
-            time.sleep(2 * attempt)
-
-    return []
+def old_tags() -> dict:
+    """Tags need an access token, so keep the ones already saved."""
+    try:
+        with sqlite3.connect(DB_PATH) as conn:
+            return dict(conn.execute("SELECT id, tags FROM products"))
+    except sqlite3.Error:
+        return {}
 
 
 def fetch_all_products() -> list:
-    """Keep fetching page=1, 2, 3... until Shopify returns an empty page."""
-    all_products = []
-    seen_ids = set()  # Guards against a store that repeats its last page
-
-    with requests.Session() as session:
-        for page in range(1, MAX_PAGES + 1):
-            print(f"Fetching page {page}...")
-            products = fetch_page(session, page)
-
-            if not products:  # Empty page = we reached the end
-                print("  Empty page reached. Done fetching.")
-                break
-
-            new_products = [p for p in products if p["id"] not in seen_ids]
-            if not new_products:  # Same products again = also the end
-                print("  No new products on this page. Done fetching.")
-                break
-
-            for p in new_products:
-                seen_ids.add(p["id"])
-            all_products.extend(new_products)
-            print(f"  Got {len(new_products)} products (total so far: {len(all_products)})")
-
-            time.sleep(PAUSE_BETWEEN_PAGES)
-
-    return all_products
+    """All products from the Storefront API, in the shape product_to_row expects.
+    Any error stops the script, so a half list never replaces the catalogue."""
+    tags, products, cursor = old_tags(), [], None
+    while True:
+        page = shopify_live._query(QUERY, {"after": cursor}, fragment="")["products"]
+        for p in page["nodes"]:
+            pid = number(p["id"])
+            image = p.get("featuredImage")
+            products.append({
+                "id": pid,
+                "title": p["title"],
+                "handle": p["handle"],
+                "product_type": p["productType"],
+                "vendor": p["vendor"],
+                "tags": tags.get(pid) or "",
+                "body_html": p["description"],
+                "created_at": p["createdAt"],
+                "updated_at": p["updatedAt"],
+                "images": [{"src": image["url"]}] if image else [],
+                "variants": [{
+                    "id": number(v["id"]),
+                    "title": v["title"],
+                    "sku": v["sku"],
+                    "available": v["availableForSale"],
+                    "price": v["price"]["amount"],
+                    "compare_at_price": (v.get("compareAtPrice") or {}).get("amount"),
+                } for v in p["variants"]["nodes"]],
+            })
+        print(f"  Total so far: {len(products)}")
+        if not page["pageInfo"]["hasNextPage"]:
+            return products
+        cursor = page["pageInfo"]["endCursor"]
 
 
 # ----------------------------------------------------------------------------

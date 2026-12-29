@@ -26,9 +26,9 @@ fragment P on Product {
 """
 
 
-def _query(query: str, variables: dict) -> dict:
+def _query(query: str, variables: dict, fragment: str = FIELDS) -> dict:
     headers = {"Shopify-Storefront-Private-Token": TOKEN} if TOKEN else {}
-    res = requests.post(ENDPOINT, json={"query": query + FIELDS, "variables": variables},
+    res = requests.post(ENDPOINT, json={"query": query + fragment, "variables": variables},
                         headers=headers, timeout=8)
     res.raise_for_status()
     body = res.json()
