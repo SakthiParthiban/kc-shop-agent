@@ -26,7 +26,8 @@ import shopify_live
 import store
 
 DB_PATH = "catalog.db"
-MAX_RESULTS = 5
+MAX_RESULTS = 4   # cards shown at once
+MAX_POOL = 12     # the rest waits behind "See more"
 
 # Words that carry no search meaning. Removed from the customer's query.
 STOP_WORDS = {
@@ -247,11 +248,17 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0,
             for more options.
 
     Returns:
-        A list of up to 5 dictionaries. Each dictionary has:
+        A list of up to 4 dictionaries. Each dictionary has:
         "title" (str), "price" (float, in ₹), "image_url" (str) and
-        "product_url" (str, the Buy Now link). The list is empty if nothing
+        "product_url" (str, the View & Buy link). The list is empty if nothing
         matches. In that case tell the customer honestly.
     """
+    found = find_all(query, max_price, min_price)[(max(int(page), 1) - 1) * MAX_RESULTS:]
+    return found[:MAX_RESULTS]
+
+
+def find_all(query: str = "", max_price: float = 0, min_price: float = 0) -> list[dict]:
+    """Every in-stock match, best first."""
     keywords = _split_keywords(query)
     age = _age(query)
     catalog = shopify_live.all_in_stock()
@@ -280,7 +287,7 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0,
             rank[p["id"]] = seen[p["category"]] = seen.get(p["category"], 0) + 1
         found.sort(key=lambda p: rank[p["id"]])
     return [{k: p[k] for k in ("title", "price", "image_url", "product_url")}
-            for p in found[(max(int(page), 1) - 1) * MAX_RESULTS:][:MAX_RESULTS]]
+            for p in found]
 
 
 KEEP_WORDS = {"saree", "half"}
@@ -333,15 +340,21 @@ def product_details(name: str) -> list[dict]:
     pink one", "athu price"). Do not search again for that.
 
     Args:
-        name: The product title, or as much of it as you know, from this chat.
+        name: The exact full product title, copied from earlier in this chat.
+
+    Returns:
+        A list with that product. It is empty if that product is not in stock
+        now: say so, and ask before showing similar ones.
     """
-    wanted = set(_split_keywords(name))
-    scored = [(len(wanted & set(_split_keywords(p["title"]))) / len(set(_split_keywords(p["title"])) | wanted), p)
-              for p in shopify_live.all_in_stock() if p["price"] > 1]
-    score, best = max(scored, key=lambda x: x[0], default=(0, None))
-    if score < 0.3:
-        return []
-    return [{k: best[k] for k in ("title", "price", "image_url", "product_url")}]
+    def key(text):
+        return re.sub(r"[\W_]+", "", text.lower())
+
+    # Exact title only. A "closest title" match showed a different saree when
+    # the asked one was sold out.
+    for p in shopify_live.all_in_stock():
+        if p["price"] > 1 and key(p["title"]) == key(name):
+            return [{k: p[k] for k in ("title", "price", "image_url", "product_url")}]
+    return []
 
 
 # ----------------------------------------------------------------------------

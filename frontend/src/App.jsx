@@ -563,7 +563,10 @@ function CloseConfirm({ lang, onMinimize, onClose, onCancel }) {
   )
 }
 
+const PAGE_SIZE = 4 // product cards shown at once
+
 function Message({ message, onVote, chips, onChip, onView, lang }) {
+  const [shown, setShown] = useState(PAGE_SIZE)
   if (message.role === 'user') {
     return (
       <div className="flex justify-end gap-2">
@@ -598,9 +601,20 @@ function Message({ message, onVote, chips, onChip, onView, lang }) {
         </div>
       </div>
       {message.products?.length > 0 && (
-        <Carousel>
-          {message.products.map((p) => <ProductCard key={p.product_url} product={p} onView={onView} />)}
-        </Carousel>
+        <>
+          {Array.from({ length: Math.ceil(Math.min(shown, message.products.length) / PAGE_SIZE) }, (_, row) => (
+            <Carousel key={row}>
+              {message.products.slice(row * PAGE_SIZE, (row + 1) * PAGE_SIZE)
+                .map((p) => <ProductCard key={p.product_url} product={p} onView={onView} />)}
+            </Carousel>
+          ))}
+          {message.products.length > shown && (
+            <button type="button" onClick={() => setShown((n) => n + PAGE_SIZE)}
+              className="ml-[52px] rounded-full border border-[#D7116A] bg-white px-4 py-1.5 text-xs font-bold text-[#B00E58] hover:bg-[#FCE7F0]">
+              See more
+            </button>
+          )}
+        </>
       )}
       {message.orderForm && <OrderTrack lang={lang} purpose={message.orderPurpose} />}
       {message.collections?.length > 0 && <CollectionLinks collections={message.collections} />}

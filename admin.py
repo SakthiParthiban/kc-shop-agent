@@ -222,7 +222,7 @@ def stats(days: int = 30, role=Depends(user)):
             if m.get("photo"):
                 photos += 1
                 photo_top.update(p["title"] for p in m["products"][:1])
-            top.update(p["title"] for p in m["products"] if p["title"])
+            top.update(p["title"] for p in m["products"][:4] if p["title"])
             words = set(re.findall(r"[a-z]+", m["user"].lower()))
             for group, names in TERMS.items():
                 terms[group].update(words.intersection(names))

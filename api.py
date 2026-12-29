@@ -23,7 +23,7 @@ import orders
 import replies
 import store
 import visual_search
-from agent import _quick_link, chat_with_agent
+from agent import shown_note, _quick_link, chat_with_agent
 
 log = logging.getLogger("api")
 
@@ -324,7 +324,7 @@ def chat(request: ChatRequest, http: Request):
             products, cards = [], {}
             _quick_link(action, products, cards)
             text, chips = replies.quick_text(lang, action, bool(products))
-            history += [types.Content(role="user", parts=[types.Part(text=request.message)]),
+            history += [types.Content(role="user", parts=[types.Part(text=request.message + shown_note(products))]),
                         types.Content(role="model", parts=[types.Part(text=text)])]
             store.save_session(request.session_id, trim_history(history), note)
             return ChatResponse(reply=text, products=products, quick_replies=chips, **cards)

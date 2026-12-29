@@ -204,9 +204,9 @@ def search(query_vec: list[float], limit: int = 6) -> dict:
         return {
             "match_type": "none",
             "reply": "I couldn't find a close match for this in our in-stock collection. "
-                     "Our team can check it for you on a video call.",
+                     "Tell me the colour and budget, and I will find sarees for you.",
             "products": [],
-            "quick_replies": ["Video Call Shopping", "Browse Collections"],
+            "quick_replies": ["Browse Collections", "Offers & Deals"],
         }
 
     best_score, best = scored[0]
@@ -222,7 +222,7 @@ def search(query_vec: list[float], limit: int = 6) -> dict:
         "match_type": "exact" if exact else "similar",
         "reply": reply,
         "products": [best, *same][:limit],
-        "quick_replies": ["Video Call Shopping", "Shipping Info"],
+        "quick_replies": ["Offers & Deals", "Shipping Info"],
     }
 
 

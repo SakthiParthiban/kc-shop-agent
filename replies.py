@@ -12,7 +12,7 @@ QUICK = {
     "en": {
         "offers": "These offers are running now. Anything catch your eye?",
         "no_offers": "No offers running just now. Tell me your budget and I’ll find some nice sarees for you?",
-        "collections": "Here are some popular picks. Tap Buy Now, or browse a collection below.",
+        "collections": "Here are some popular picks. Tap View & Buy, or browse a collection below.",
         "stores": "Here are our showrooms. Tap for directions or to call.",
         "shipping": "Free shipping across India on orders above ₹1,000, and we ship worldwide. "
                     "COD is available below ₹5,000 (not for customised orders). "
@@ -22,7 +22,7 @@ QUICK = {
     "ta": {
         "offers": "தற்போதைய சலுகைகள் இதோ. உங்களுக்கு எது பிடித்திருக்கிறது?",
         "no_offers": "இப்போது சலுகைகள் எதுவும் இல்லை. உங்கள் பட்ஜெட்டில் சேலைகள் காட்டவா?",
-        "collections": "அதிகம் விரும்பப்படும் சில மாடல்கள் இதோ. Buy Now அழுத்தலாம், அல்லது கீழே உள்ள கலெக்ஷனைப் பாருங்கள்.",
+        "collections": "அதிகம் விரும்பப்படும் சில மாடல்கள் இதோ. View & Buy அழுத்தலாம், அல்லது கீழே உள்ள கலெக்ஷனைப் பாருங்கள்.",
         "stores": "எங்கள் ஷோரூம்கள் இதோ. வழி பார்க்க அல்லது அழைக்கத் தொடுங்கள்.",
         "shipping": "₹1,000-க்கு மேல் ஆர்டருக்கு இந்தியா முழுவதும் இலவச டெலிவரி; வெளிநாட்டுக்கும் அனுப்புகிறோம். "
                     "₹5,000-க்கு கீழ் COD உண்டு (கஸ்டமைஸ் ஆர்டருக்கு இல்லை). "
@@ -32,7 +32,7 @@ QUICK = {
     "tanglish": {
         "offers": "Ippo indha offers poitu irukku. Edhu pudichirukku nu sollunga.",
         "no_offers": "Ippo offer edhuvum illa. Unga budget sollunga, nalla sarees eduthu kaatattuma?",
-        "collections": "Konjam popular picks idho. Buy Now tap pannunga, illa keezha collection paarunga.",
+        "collections": "Konjam popular picks idho. View & Buy tap pannunga, illa keezha collection paarunga.",
         "stores": "Namma showrooms idho. Directions illa call-ku tap pannunga.",
         "shipping": "₹1,000-ku mela order-ku India full-ah free shipping; worldwide-um anupparom. "
                     "₹5,000-ku keezha COD irukku (customised order-ku illa). "

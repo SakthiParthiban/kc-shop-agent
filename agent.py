@@ -148,8 +148,15 @@ TOOL RULES (very important)
 SELLING
 - Show first, ask after: never ask for budget or colour before showing products.
 - When products are shown, pick one and say in a few words why it suits them,
-  then give one next step (Buy Now on the card, blouse or Zip & Go stitching).
-- If they like one, tell them to tap Buy Now on its card.
+  then give one next step (View & Buy on the card, blouse or Zip & Go stitching).
+- If they like one, tell them to tap View & Buy on its card.
+- "That saree", "this one", "same one", "I want it": if only one product fits,
+  call product_details() with its exact title. If several were shown and you
+  cannot tell which, ask which one (name and price) before doing anything else.
+  Never guess.
+- If product_details() returns nothing, say that one is not in stock now and ask
+  if they want similar ones. Do not present another product as that one.
+- Talk about at most 4 products. More are behind the "See more" button.
 
 ANTI-HALLUCINATION RULES
 - NEVER invent or guess product names, prices, links, stock, addresses or
@@ -181,7 +188,7 @@ OFFERS, COLLECTIONS AND STORES
   the text to 1 or 2 sentences and do not list every item or address.
 
 HOW PRODUCTS ARE SHOWN
-- The app automatically shows product cards (image, price, Buy Now button) for
+- The app automatically shows product cards (image, price, View & Buy button) for
   the products you find. So in your text, mention the products briefly by name
   and price. Do NOT paste image links or long URLs, and do NOT use markdown
   tables.
@@ -312,9 +319,12 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
     def search_products(query: str = "", max_price: float = 0, min_price: float = 0, page: int = 1):
         query = tools.enforce_query(query, message)
         print(f"[search] {query!r} max={max_price} min={min_price}", file=sys.stderr)
-        results = tools.search_products(query, max_price, min_price, page)
+        pool = tools.find_all(query, max_price, min_price)
+        pool = pool[(max(int(page), 1) - 1) * tools.MAX_RESULTS:][:tools.MAX_POOL]
+        results = pool[:tools.MAX_RESULTS]
         if results:
             _add_products(collector, results)
+            _add_products(cards.setdefault("more", []), pool[tools.MAX_RESULTS:])
             return results
         if page > 1:
             return []  # no more options
@@ -331,8 +341,9 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
     @functools.wraps(tools.get_offers)
     def get_offers(max_price: float = 0):
         results = tools.get_offers(max_price)
-        _add_products(collector, results)
-        return results
+        _add_products(collector, results[:tools.MAX_RESULTS])
+        _add_products(cards.setdefault("more", []), results[tools.MAX_RESULTS:])
+        return results[:tools.MAX_RESULTS]
 
     @functools.wraps(tools.show_order_form)
     def show_order_form(purpose: str):
@@ -410,6 +421,14 @@ def _is_retryable(error: Exception) -> bool:
 # ----------------------------------------------------------------------------
 # Main function used by the CLI and api.py
 # ----------------------------------------------------------------------------
+def shown_note(products: list) -> str:
+    """The cards the customer can see first, so "that one" works later."""
+    if not products:
+        return ""
+    return "\n[Product cards shown to the customer: " + "; ".join(
+        f"{p['title']} (Rs.{p['price']})" for p in products[:tools.MAX_RESULTS]) + "]"
+
+
 def _quick_link(action: str, products: list, cards: dict) -> str:
     """Fill the cards for a Quick Link tap and return a note for the model.
     The cards are filled by code, so they never depend on the model."""
@@ -427,6 +446,7 @@ def _quick_link(action: str, products: list, cards: dict) -> str:
         note = f"Cards for all {len(cards['stores'])} showrooms are shown below your reply."
     else:
         return ""
+    note += shown_note(products)
     return (f"\n\n[Quick Link button tap. {note} Do not call any tool. Reply in 1 or 2 "
             "sentences, in the customer's chosen language "
             "(English if none).]")
@@ -492,6 +512,8 @@ def chat_with_agent(user_message: str, history: list, action: str | None = None,
                 if usage:  # last model call of this message; totals are in AI Studio
                     print(f"[usage] model={model} in={usage.prompt_token_count} "
                           f"out={usage.candidates_token_count}", file=sys.stderr)
+                # "See more" items go after everything the reply talks about.
+                _add_products(recommended_products, found.pop("more", []))
                 if cards is not None:
                     cards.update(found)
                 return reply_text, recommended_products, quick_replies, list(chat.get_history())
@@ -516,7 +538,7 @@ def _fallback(action: str | None, cards: dict | None, links: list, history: list
     stores) still show their cards, because those are filled by code and do
     not need Gemini. Old history is kept so the chat is not corrupted."""
     reply_text = FALLBACK_REPLY
-    chips = ["Try again", "Video Call Shopping", "Showroom details"]
+    chips = ["Try again", "Offers & Deals", "Showroom details"]
     fallback_products: list[dict] = []
     fallback_cards: dict = {}
     if _quick_link(action, fallback_products, fallback_cards):
