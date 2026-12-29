@@ -47,14 +47,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-MAX_HISTORY_ITEMS = 12   # old messages are trimmed (fewer tokens, faster reply). A search
+MAX_HISTORY_ITEMS = 20   # old messages are trimmed (fewer tokens, faster reply). A search
                          # turn is ~4 items (message, tool call, tool result, answer).
 
 BUSY_REPLY = (
     "Sorry, our assistant is a little busy right now. Please send your message "
     "again in a few seconds, or message us on WhatsApp at +91 63841 11286."
 )
-BUSY_CHIPS = ["Try again", "Video Call Shopping", "Showroom details"]
+BUSY_CHIPS = ["Try again", "Offers & Deals", "Showroom details"]
 
 
 def busy_response(text: str = BUSY_REPLY) -> "ChatResponse":

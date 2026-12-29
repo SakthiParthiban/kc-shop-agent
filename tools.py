@@ -134,6 +134,22 @@ FILLER_WORDS = {"wear", "dress", "collection", "new", "latest", "item", "product
 SYNONYMS = {w: {"girl", "kid", "baby"} for w in ("kid", "girl", "baby", "children", "child")}
 
 
+# Occasion / feel words that titles rarely carry: never a reason to return nothing.
+SOFT_WORDS = {"comfortable", "comfort", "pongal", "diwali", "festival", "simple", "trending",
+              "traditional", "lightweight", "daily", "office", "marriage", "wedding", "bridal",
+              "engagement", "reception", "farewell", "function"}
+ALIASES = {"check": "checkered", "checks": "checkered", "checked": "checkered"}
+
+
+def _body_text(title: str) -> str:
+    """Title words for the saree's own colour: border and pallu colours removed."""
+    parts = title.lower().split("|")[:2]
+    if len(parts) > 1:
+        parts[1] = parts[1].split(" with ")[0]
+    shade = "|".join(COLOURS | {"gold", "silver", "zari", "contrast"})
+    return re.sub(rf"\b(?:(?:{shade})\s+)+(?:floral\s+|woven\s+)?(?:border|pallu)\b", " ", " ".join(parts))
+
+
 def _matches(product: dict, keywords: list) -> bool:
     """True only if the product is the asked type AND has every other word."""
     name = f"{product['category']} {product['title']}".lower()
@@ -144,9 +160,10 @@ def _matches(product: dict, keywords: list) -> bool:
                 return False
             rest = re.sub(rf"\w*(?:{asked})\w*", " ", rest)
             break
-    words = set(_split_keywords(name))
-    return all(words & SYNONYMS.get(w, {w})
-               for w in rest.split() if w not in FILLER_WORDS)
+    words = {ALIASES.get(w, w) for w in _split_keywords(name)}
+    body = set(_split_keywords(_body_text(product["title"])))
+    return all((body if w in COLOURS and not {"border", "pallu"} & set(rest.split()) else words) & SYNONYMS.get(w, {ALIASES.get(w, w)})
+               for w in rest.split() if w not in FILLER_WORDS | SOFT_WORDS)
 
 
 # ----------------------------------------------------------------------------
@@ -199,11 +216,12 @@ def _search_kids(keywords: list, age: int, products: list) -> list:
 # ----------------------------------------------------------------------------
 # Tool 1: search_products
 # ----------------------------------------------------------------------------
-def search_products(query: str = "", max_price: float = 0, min_price: float = 0) -> list[dict]:
+def search_products(query: str = "", max_price: float = 0, min_price: float = 0,
+                    page: int = 1) -> list[dict]:
     """Search the live K. Chinnadurai & Co product catalog (in-stock items only).
 
     Use this whenever a customer asks to see, find, browse or buy products
-    such as sarees, silk sarees, kids wear, dhotis or any clothing, or asks
+    such as sarees, silk sarees, kids wear or any clothing, or asks
     for products within a budget. NEVER invent products, prices or links:
     only recommend what this function returns.
 
@@ -225,13 +243,14 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0)
             than 0. Example: 1500 for "under ₹1,500". Use 0 for no maximum.
         min_price: Minimum price in Indian Rupees (₹). Only used when greater
             than 0. Use 0 for no minimum.
+        page: 1 first. Use 2, 3... with the same query when the customer asks
+            for more options.
 
     Returns:
         A list of up to 5 dictionaries. Each dictionary has:
         "title" (str), "price" (float, in ₹), "image_url" (str) and
         "product_url" (str, the Buy Now link). The list is empty if nothing
-        matches. In that case tell the customer honestly, and offer to widen
-        the budget or suggest Video Call Shopping on WhatsApp.
+        matches. In that case tell the customer honestly.
     """
     keywords = _split_keywords(query)
     age = _age(query)
@@ -252,6 +271,7 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0)
     found = [p for p in found
              if not (max_price and max_price > 0 and p["price"] > max_price)
              and not (min_price and p["price"] < min_price)]
+    found = [p for p in found if p["price"] > 1]  # hide the Rs.1 stitching add-on
     found.sort(key=lambda p: p["price"], reverse=bool(max_price and max_price > 0))
     if kids:  # party wear first, and one per category before repeats
         found.sort(key=lambda p: not re.search(PARTY, p["title"], re.I))
@@ -260,7 +280,68 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0)
             rank[p["id"]] = seen[p["category"]] = seen.get(p["category"], 0) + 1
         found.sort(key=lambda p: rank[p["id"]])
     return [{k: p[k] for k in ("title", "price", "image_url", "product_url")}
+            for p in found[(max(int(page), 1) - 1) * MAX_RESULTS:][:MAX_RESULTS]]
+
+
+KEEP_WORDS = {"saree", "half"}
+FABRICS = {"silk", "cotton", "tissue", "organza", "banarasi"}
+
+
+def search_close(query: str = "", max_price: float = 0, min_price: float = 0) -> list[dict]:
+    """Nearest in-stock products when the exact search is empty. Sarees relax the
+    occasion, then colour, then fabric. The budget is relaxed last. The product
+    type is never changed."""
+    words = _split_keywords(query)
+    levels = [words]
+    if "saree" in words and not KIDS_WORDS & set(words):
+        levels += [[w for w in words if w in KEEP_WORDS | FABRICS | COLOURS],
+                   *[[w for w in words if w in KEEP_WORDS | FABRICS or w == c]
+                     for c in words if c in COLOURS],  # one asked colour
+                   [w for w in words if w in KEEP_WORDS | FABRICS],
+                   [w for w in words if w in KEEP_WORDS]]
+    catalog = [p for p in shopify_live.all_in_stock() if p["price"] > 1]
+    matches = [[p for p in catalog if _matches(p, level)] for level in levels]
+    found = []
+    for group in matches:  # inside the budget first
+        found = [p for p in group
+                 if not (max_price and p["price"] > max_price)
+                 and not (min_price and p["price"] < min_price)]
+        if found:
+            found.sort(key=lambda p: p["price"], reverse=bool(max_price))
+            break
+    if not found:  # nothing in budget: nearest price
+        target = max_price or min_price or 0
+        found = sorted(next((g for g in matches if g), []),
+                       key=lambda p: abs(p["price"] - target))
+    return [{k: p[k] for k in ("title", "price", "image_url", "product_url")}
             for p in found[:MAX_RESULTS]]
+
+
+def top_picks() -> list[dict]:
+    """A few products from the main sections, shown with the collection links."""
+    picks = []
+    for query, budget, count in (("silk saree", 1500, 2), ("cotton saree", 0, 2),
+                                 ("designer saree", 0, 1), ("half saree", 0, 1)):
+        picks += search_products(query, budget)[:count]
+    return picks
+
+
+def product_details(name: str) -> list[dict]:
+    """Get one particular product again, with its live price and stock.
+
+    Use this when the customer means a product already shown ("that saree", "the
+    pink one", "athu price"). Do not search again for that.
+
+    Args:
+        name: The product title, or as much of it as you know, from this chat.
+    """
+    wanted = set(_split_keywords(name))
+    scored = [(len(wanted & set(_split_keywords(p["title"]))) / len(set(_split_keywords(p["title"])) | wanted), p)
+              for p in shopify_live.all_in_stock() if p["price"] > 1]
+    score, best = max(scored, key=lambda x: x[0], default=(0, None))
+    if score < 0.3:
+        return []
+    return [{k: best[k] for k in ("title", "price", "image_url", "product_url")}]
 
 
 # ----------------------------------------------------------------------------
@@ -269,18 +350,22 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0)
 MAX_OFFERS = 8
 
 
-def get_offers() -> list[dict]:
+def get_offers(max_price: float = 0) -> list[dict]:
     """Get the current offers: in-stock products that are discounted on the website.
 
     Use this whenever the customer asks about offers, deals, discounts or sale.
     An empty list means there are no offers right now; say so honestly.
+
+    Args:
+        max_price: Budget in rupees, for "offers under 1500". 0 for no limit.
 
     Returns:
         A list of dictionaries with "title", "price" (offer price in ₹),
         "compare_at_price" (original price), "image_url" and "product_url".
     """
     deals = [p for p in shopify_live.all_in_stock()
-             if p["price"] > 0 and p["compare_at_price"] > p["price"]]
+             if p["price"] > 1 and p["compare_at_price"] > p["price"]
+             and not (max_price and p["price"] > max_price)]
     deals.sort(key=lambda p: p["price"] / p["compare_at_price"])  # biggest discount first
     rank, seen = {}, {}
     for p in deals:  # best of each category first, so the list is mixed
@@ -390,10 +475,9 @@ def get_company_info(topic: str) -> str:
 def get_human_support_options() -> dict:
     """Get the ways a customer can talk to a real person at K. Chinnadurai & Co.
 
-    Call this when the customer asks about bridal or wedding sarees, bulk or
-    group orders, custom tailoring or customization, or has a budget above
-    ₹5,000. Also call it when the customer asks to talk to a person, or when
-    you cannot find a suitable product. Share the call number, the
+    Call this only when the customer asks for a person or video call, has a bulk
+    or custom order, or has an order, delivery or payment problem. Do NOT call it
+    for bridal, budget or product questions: show products for those. Share the call number, the
     WhatsApp number and the Video Call Shopping option in your reply.
 
     Returns:

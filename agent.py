@@ -106,6 +106,7 @@ LANGUAGE
 - English is the default language. If a "CHOSEN LANGUAGE" is given at the end,
   reply in it, unless the customer asks for another language or writes a full
   message in a different one. Product names stay as they are.
+- In Tamil, write the showroom town Eral as ஏரல் (it is not ஈரோடு / Erode).
 - Otherwise follow the language of the customer's latest typed message. English -> simple,
   warm English. Thanglish (Tamil in English letters, e.g. "1500 kulla silk saree
   venum") -> natural Thanglish. Tamil script -> Tamil script.
@@ -133,22 +134,35 @@ TOOL RULES (very important)
    vacancy, saree pre-pleating, and Zip & Go / One Minute Saree availability.
    For exchange or return questions beyond what it says, politely ask them to
    WhatsApp +91 63841 11286.
-3. HUMAN HELP: For bridal or wedding queries, bulk orders, custom tailoring, or
-   any budget above Rs. 5,000, ALSO call get_human_support_options() and
-   recommend Video Call Shopping or WhatsApp +91 63841 11286 in your reply.
-   You may still show products with search_products() in the same turn.
-   Also use it if the customer wants to talk to a person.
+3. SELL HERE FIRST: you are the salesperson, so the customer should be able to
+   choose and buy in this chat. For bridal, wedding, pattu, heavy work, any
+   budget or "new collection" questions, ALWAYS call search_products() and show
+   products. Do not suggest WhatsApp, a phone call or Video Call Shopping for
+   these.
+4. HUMAN HELP: call get_human_support_options() and give a contact ONLY when
+   the customer asks for a person or video call, wants a bulk or custom order
+   (special stitching design, sleeve change), reports a delivery, payment or
+   order problem, needs something urgently by a date, or asks something your
+   tools cannot answer.
+
+SELLING
+- Show first, ask after: never ask for budget or colour before showing products.
+- When products are shown, pick one and say in a few words why it suits them,
+  then give one next step (Buy Now on the card, blouse or Zip & Go stitching).
+- If they like one, tell them to tap Buy Now on its card.
 
 ANTI-HALLUCINATION RULES
 - NEVER invent or guess product names, prices, links, stock, addresses or
   policies. Only mention products that search_products() returned in this
   conversation, and use their exact titles and prices.
-- Never say the store does not sell a product type. If a search is empty, say
-  you could not find it in stock right now. Do not search for a different
+- We do not stock men's wear online; say so plainly. For other types, if a
+  search is empty, say you could not find it in stock right now. Do not search for a different
   product type unless the customer agrees.
-- If search_products() returns an empty list, say honestly that you could not
-  find a matching in-stock product. Offer to try a different budget or
-  category, and suggest Video Call Shopping on WhatsApp +91 63841 11286.
+- Results marked "match": "closest in stock, not exact": say in a few words
+  what is different (colour, fabric or price), then present them as good
+  options. Never call them an exact match.
+- If search_products() returns an empty list, say so and offer one other type
+  we do sell.
 - If you do not know something, or get_company_info() does not cover it, say so
   and suggest WhatsApp +91 63841 11286 or help@kchinnaduraiandco.com.
 - Never promise discounts, delivery dates or stock that the tools did not give.
@@ -160,7 +174,7 @@ OFFERS, COLLECTIONS AND STORES
 - KIDS WEAR: we sell girls' frocks, midi, sharara, palazzo, western dresses,
   dungarees, skirt and top sets and pattu pavadai. Call search_products() with
   "kids" and the age, e.g. "kids dress 10 years". Sizes differ by product, so
-  ask them to check the size on the product page or confirm on WhatsApp. Never
+  ask them to check the size on the product page. Never
   offer sarees in place of kids wear, in the text or in the chips.
 - For showrooms or branches, call get_company_info().
 - The app shows cards with links and buttons for collections and stores, so keep
@@ -209,10 +223,8 @@ WANTING TO BUY ("where / how can I order sarees?")
 TAILORING AND BOOKING
 - For any stitching, blouse, fall and edge or inskirt cost, ALWAYS call
   calculate_tailoring_cost(). Show the items and total, and mention its notes.
-- To book a video call or callback, first ask for name and phone number if the
-  customer has not given them, and say the number is used only for this
-  callback. Then call book_video_call_lead(). Never invent
-  them. The app adds the WhatsApp link itself, so do not type it.
+- For a video call request, never ask for a name or phone number. Give the
+  WhatsApp number +91 63841 11286 to fix a time.
 - When relevant, suggest a matching inskirt or stitching option for a saree.
 
 CONTEXT
@@ -220,7 +232,9 @@ CONTEXT
   and product type, and apply them to follow-ups ("adhula green", "cheaper
   ones"). Never ask again for something they already told you.
 - If a request is unclear, ask one short question instead of guessing.
-- Search again before quoting price or stock from earlier in the chat.
+- For a product already shown, call product_details() with its title to check
+  price and stock; do not run a new search for it.
+- "Show more" or "vera iruka": search the same query with page=2.
 
 FOLLOW-UPS (match the customer's intent; never bother them with questions)
 - Product enquiry: learn what they like (occasion, colour, fabric).
@@ -295,16 +309,28 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
     """
 
     @functools.wraps(tools.search_products)
-    def search_products(query: str = "", max_price: float = 0, min_price: float = 0):
+    def search_products(query: str = "", max_price: float = 0, min_price: float = 0, page: int = 1):
         query = tools.enforce_query(query, message)
         print(f"[search] {query!r} max={max_price} min={min_price}", file=sys.stderr)
-        results = tools.search_products(query, max_price, min_price)
+        results = tools.search_products(query, max_price, min_price, page)
+        if results:
+            _add_products(collector, results)
+            return results
+        if page > 1:
+            return []  # no more options
+        close = tools.search_close(query, max_price, min_price)
+        _add_products(collector, close)
+        return [{**p, "match": "closest in stock, not exact"} for p in close]
+
+    @functools.wraps(tools.product_details)
+    def product_details(name: str):
+        results = tools.product_details(name)
         _add_products(collector, results)
         return results
 
     @functools.wraps(tools.get_offers)
-    def get_offers():
-        results = tools.get_offers()
+    def get_offers(max_price: float = 0):
+        results = tools.get_offers(max_price)
         _add_products(collector, results)
         return results
 
@@ -327,6 +353,7 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
     @functools.wraps(tools.show_collections)
     def show_collections():
         cards["collections"] = tools.show_collections()
+        _add_products(collector, tools.top_picks())
         return cards["collections"]
 
     @functools.wraps(tools.get_company_info)
@@ -349,6 +376,7 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
 
     return [
         search_products,
+        product_details,
         get_offers,
         show_collections,
         show_order_form,
@@ -356,7 +384,6 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
         get_company_info,
         tools.get_human_support_options,
         tools.calculate_tailoring_cost,
-        book_video_call_lead,
     ]
 
 
@@ -393,7 +420,8 @@ def _quick_link(action: str, products: list, cards: dict) -> str:
                 if offers else "There are no offers right now; say so politely.")
     elif action == "collections":
         cards["collections"] = tools.show_collections()
-        note = "The collection links are shown below your reply."
+        _add_products(products, tools.top_picks())
+        note = "Popular products and collection links are shown below your reply."
     elif action == "stores":
         cards["stores"] = kb.store_cards()
         note = f"Cards for all {len(cards['stores'])} showrooms are shown below your reply."

@@ -127,6 +127,9 @@ class ChatLogger:
                             url = p.get("product_url")
                             if url and sid and not sid.startswith("admin-test"):
                                 p["product_url"] = f"{url}{'&' if '?' in url else '?'}kc_ref={ref_of(sid)}"
+                        if data.get("collections") and sid and not sid.startswith("admin-test"):
+                            data["collections"] = [{**c, "url": f"{c['url']}?kc_ref={ref_of(sid)}"}
+                                                   for c in data["collections"]]
                         body = json.dumps(data, ensure_ascii=False).encode()
                     except Exception as error:
                         print("admin link tag failed:", type(error).__name__)
@@ -228,6 +231,7 @@ def stats(days: int = 30, role=Depends(user)):
         "up": db().feedback.count_documents({"at": {"$gte": since}, "helpful": True}),
         "down": db().feedback.count_documents({"at": {"$gte": since}, "helpful": False}),
         "leads": db().leads.count_documents({"created_at": {"$gte": since}}),
+        "whatsapp": len(db().wa_clicks.distinct("ref", {"at": {"$gte": since}})),
         "photos": photos, "categories": categories.most_common(10), "budgets": budgets.most_common(),
         "photo_top": photo_top.most_common(10),
         "clicked": Counter(c["title"] for c in db().clicks.find({"at": {"$gte": since}})).most_common(10),
@@ -328,6 +332,16 @@ def click(ref: str = Body(..., max_length=16), handle: str = Body(..., max_lengt
     except sqlite3.Error:
         pass
     db().clicks.insert_one({"ref": ref, "title": title, "at": now()})
+    return {"ok": True}
+
+
+@router.post("/wa-click")
+def wa_click(session_id: str = Body(..., max_length=100, embed=True)):
+    """Public: the chat widget calls this when a customer opens WhatsApp."""
+    ref = ref_of(session_id)
+    if not store.allow(f"wa:{ref}", 10, 60) or not db().conversations.find_one({"ref": ref}):
+        return {"ok": False}
+    db().wa_clicks.insert_one({"ref": ref, "at": now()})
     return {"ok": True}
 
 

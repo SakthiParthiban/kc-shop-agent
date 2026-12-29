@@ -8,6 +8,10 @@ import {
 
 const API_URL = import.meta.env.DEV ? 'http://localhost:8000/api/chat' : '/api/chat'
 const ORDER_URL = API_URL.replace(/chat$/, 'order-status')
+const trackWhatsApp = (session) => fetch(API_URL.replace(/chat$/, 'admin/wa-click'), {
+  method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ session_id: session }),
+}).catch(() => {})
 
 const EMBED = new URLSearchParams(window.location.search).has('embed')
 const PAGE = EMBED && new URLSearchParams(window.location.search).has('page') // dedicated page: always open, fills the page
@@ -642,6 +646,11 @@ export default function App() {
   const [moreLangs, setMoreLangs] = useState(false) // showing Thanglish, Hindi, Telugu, Malayalam
   const [loading, setLoading] = useState(false)
   const sessionId = useRef(saved?.session ?? newSessionId())
+  useEffect(() => {
+    const onClick = (e) => { if (e.target.closest?.('a[href^="https://wa.me/"]')) trackWhatsApp(sessionId.current) }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [])
   const scrollRef = useRef(null)
   const fileRef = useRef(null)
   const [dragging, setDragging] = useState(false)
@@ -924,7 +933,7 @@ export default function App() {
               <div key={m.id} data-last-user={m.id === lastUserId ? '' : undefined} className="space-y-3">
                 <Message message={m} lang={lang} onVote={vote} onView={viewProduct} chips={i === messages.length - 1 ? chips : null}
                   onChip={(chip) => (chip === 'Video Call Shopping' ? window.open(VIDEO_CALL_URL, LINK_TARGET)
-                    : chip === 'WhatsApp us' ? window.open(`https://wa.me/91${SUPPORT_WHATSAPP}`, '_blank') : send(chip))} />
+                    : chip === 'WhatsApp us' ? (trackWhatsApp(sessionId.current), window.open(`https://wa.me/91${SUPPORT_WHATSAPP}`, '_blank')) : send(chip))} />
                 {m.askLang && !lang && (
                   <div className="ml-[52px] flex flex-wrap gap-1.5">
                     {(moreLangs ? OTHER_LANGUAGES : MAIN_LANGUAGES).map((option) => (

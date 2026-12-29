@@ -12,35 +12,32 @@ QUICK = {
     "en": {
         "offers": "These offers are running now. Anything catch your eye?",
         "no_offers": "No offers running just now. Tell me your budget and I’ll find some nice sarees for you?",
-        "collections": "Take a look at our collections. Tap whichever you like.",
+        "collections": "Here are some popular picks. Tap Buy Now, or browse a collection below.",
         "stores": "Here are our showrooms. Tap for directions or to call.",
         "shipping": "Free shipping across India on orders above ₹1,000, and we ship worldwide. "
                     "COD is available below ₹5,000 (not for customised orders). "
                     "Exchange within 7 days with bill and tag.",
-        "video": "Sure! Please share your name and phone number for a Video Call Shopping callback. "
-                 "We use the number only for this call.",
+        "video": "Sure! Message us on WhatsApp to fix a video call time: https://wa.me/916384111286",
     },
     "ta": {
         "offers": "தற்போதைய சலுகைகள் இதோ. உங்களுக்கு எது பிடித்திருக்கிறது?",
         "no_offers": "இப்போது சலுகைகள் எதுவும் இல்லை. உங்கள் பட்ஜெட்டில் சேலைகள் காட்டவா?",
-        "collections": "எங்கள் கலெக்ஷன்கள் இதோ. பார்க்க ஒன்றைத் தொடுங்கள்.",
+        "collections": "அதிகம் விரும்பப்படும் சில மாடல்கள் இதோ. Buy Now அழுத்தலாம், அல்லது கீழே உள்ள கலெக்ஷனைப் பாருங்கள்.",
         "stores": "எங்கள் ஷோரூம்கள் இதோ. வழி பார்க்க அல்லது அழைக்கத் தொடுங்கள்.",
         "shipping": "₹1,000-க்கு மேல் ஆர்டருக்கு இந்தியா முழுவதும் இலவச டெலிவரி; வெளிநாட்டுக்கும் அனுப்புகிறோம். "
                     "₹5,000-க்கு கீழ் COD உண்டு (கஸ்டமைஸ் ஆர்டருக்கு இல்லை). "
                     "பில் மற்றும் டேக் உடன் 7 நாட்களுக்குள் எக்ஸ்சேஞ்ச் செய்யலாம்.",
-        "video": "சரி! வீடியோ கால் ஷாப்பிங்கிற்கு உங்கள் பெயர் மற்றும் போன் நம்பரைச் சொல்லுங்கள். "
-                 "இந்த அழைப்புக்கு மட்டுமே நம்பரைப் பயன்படுத்துவோம்.",
+        "video": "சரி! வீடியோ கால் நேரத்தை முடிவு செய்ய WhatsApp-ல் செய்தி அனுப்புங்கள்: https://wa.me/916384111286",
     },
     "tanglish": {
         "offers": "Ippo indha offers poitu irukku. Edhu pudichirukku nu sollunga.",
         "no_offers": "Ippo offer edhuvum illa. Unga budget sollunga, nalla sarees eduthu kaatattuma?",
-        "collections": "Namma collections ellaam idhula irukku. Pudichadha tap panni paarunga.",
+        "collections": "Konjam popular picks idho. Buy Now tap pannunga, illa keezha collection paarunga.",
         "stores": "Namma showrooms idho. Directions illa call-ku tap pannunga.",
         "shipping": "₹1,000-ku mela order-ku India full-ah free shipping; worldwide-um anupparom. "
                     "₹5,000-ku keezha COD irukku (customised order-ku illa). "
                     "Bill and tag-oda 7 days-kulla exchange pannalaam.",
-        "video": "Kandippa! Video Call Shopping-ku unga peyar and phone number sollunga. "
-                 "Indha call-ku mattum dhaan number use pannuvom.",
+        "video": "Kandippa! Video call time fix panna WhatsApp-la message pannunga: https://wa.me/916384111286",
     },
 }
 
@@ -66,24 +63,21 @@ LIMITED = {
                     f"illa engal team-ah WhatsApp-la contact pannunga: {WHATSAPP_URL}",
     },
     "busy": {  # hourly / daily cap for all customers together
-        "en": "Our AI assistant is busy right now. You can book a Video Call Shopping slot and leave "
-              f"your phone number, or reach our team directly on WhatsApp: {WHATSAPP_URL}",
-        "ta": "எங்கள் AI உதவியாளர் இப்போது பிஸியாக உள்ளார். Video Call Shopping மூலம் உங்கள் போன் நம்பரை "
-              f"விட்டுச் செல்லுங்கள், அல்லது WhatsApp-ல் எங்கள் குழுவை நேரடியாகத் தொடர்பு கொள்ளுங்கள்: {WHATSAPP_URL}",
-        "tanglish": "Namma AI assistant ippo konjam busy-ah irukku. Video Call Shopping-la unga phone number-ah "
-                    f"vittuttu pongga, illa direct-ah WhatsApp pannunga: {WHATSAPP_URL}",
+        "en": f"Our AI assistant is busy right now. Please try again in a while, or WhatsApp us: {WHATSAPP_URL}",
+        "ta": f"எங்கள் AI உதவியாளர் இப்போது பிஸியாக உள்ளார். சிறிது நேரம் கழித்து முயற்சிக்கவும், அல்லது WhatsApp செய்யுங்கள்: {WHATSAPP_URL}",
+        "tanglish": f"Namma AI assistant ippo konjam busy. Konja neram kazhichu try pannunga, illa WhatsApp pannunga: {WHATSAPP_URL}",
     },
 }
-# Chips that never need the AI: the first opens the video-call page, the second is answered without AI.
-LIMITED_CHIPS = ["Video Call Shopping", "Offers & Deals"]
+# Chips that never need the AI.
+LIMITED_CHIPS = ["Offers & Deals"]
 
 PHOTO = {
     "ta": {"exact": "கிடைத்துவிட்டது! இதே மாதிரி பொருட்கள் இதோ.",
            "similar": "அதே பொருள் கிடைக்கவில்லை; ஸ்டாக்கில் உள்ள நெருங்கிய மாடல்கள் இதோ.",
-           "none": "இதற்குப் பொருத்தமானது கிடைக்கவில்லை. வீடியோ காலில் எங்கள் குழு பார்த்துச் சொல்லும்."},
+           "none": "இதற்குப் பொருத்தமானது கிடைக்கவில்லை. நிறம் அல்லது பட்ஜெட் சொல்லுங்கள், தேடித் தருகிறேன்."},
     "tanglish": {"exact": "Kedaichiruchu! Idhe collection-la irukkaradhu idho.",
                  "similar": "Adhe piece kedaikkala; stock-la irukka close-ana models idho.",
-                 "none": "Idhukku match kedaikkala. Video call-la namma team paathu solluvaanga."},
+                 "none": "Idhukku match kedaikkala. Colour illa budget sollunga, thedi tharen."},
 }
 
 
@@ -154,30 +148,30 @@ NEXT = {
            "return": ["Exchange a product", "WhatsApp us"],
            "exchange": ["Return a product", "WhatsApp us"],
            "branch": ["Silk sarees", "Offers & Deals"],
-           "products": ["Under ₹1500", "Offers & Deals", "WhatsApp us"],
+           "products": ["Under ₹1500", "Offers & Deals", "Zip & Go"],
            "stores": ["Shop timings", "Silk sarees"],
            "collections": ["Silk sarees", "Cotton sarees"],
-           "other": ["Silk sarees", "Offers & Deals", "WhatsApp us"]},
+           "other": ["Silk sarees", "Offers & Deals", "Zip & Go"]},
     "ta": {"cancel": ["ஆர்டர் நிலை", "WhatsApp us"],
            "track": ["ஆர்டர் விவரம்", "எக்ஸ்சேஞ்ச் வேண்டும்", "WhatsApp us"],
            "details": ["ஆர்டர் நிலை", "ரிட்டர்ன் செய்ய வேண்டும்", "எக்ஸ்சேஞ்ச் வேண்டும்"],
            "return": ["எக்ஸ்சேஞ்ச் வேண்டும்", "WhatsApp us"],
            "exchange": ["ரிட்டர்ன் செய்ய வேண்டும்", "WhatsApp us"],
            "branch": ["பட்டு சேலை", "சலுகைகள்"],
-           "products": ["₹1500-க்குள்", "சலுகைகள்", "WhatsApp us"],
+           "products": ["₹1500-க்குள்", "சலுகைகள்", "Zip & Go"],
            "stores": ["கடை நேரம்", "பட்டு சேலை"],
            "collections": ["பட்டு சேலை", "காட்டன் சேலை"],
-           "other": ["பட்டு சேலை", "சலுகைகள்", "WhatsApp us"]},
+           "other": ["பட்டு சேலை", "சலுகைகள்", "Zip & Go"]},
     "tanglish": {"cancel": ["Track my order", "WhatsApp us"],
                  "track": ["Order details", "Exchange venum", "WhatsApp us"],
                  "details": ["Track my order", "Return pannanum", "Exchange venum"],
                  "return": ["Exchange venum", "WhatsApp us"],
                  "exchange": ["Return pannanum", "WhatsApp us"],
                  "branch": ["Silk sarees", "Offers"],
-                 "products": ["1500 kulla", "Offers", "WhatsApp us"],
+                 "products": ["1500 kulla", "Offers", "Zip & Go"],
                  "stores": ["Shop timing", "Silk sarees"],
                  "collections": ["Silk sarees", "Cotton sarees"],
-                 "other": ["Silk sarees", "Offers", "WhatsApp us"]},
+                 "other": ["Silk sarees", "Offers", "Zip & Go"]},
 }
 
 

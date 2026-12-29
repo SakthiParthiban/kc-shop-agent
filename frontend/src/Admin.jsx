@@ -76,7 +76,7 @@ function Stats({ api, demand }) {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             {[['Conversations', s.conversations], ['Messages', s.messages], ['Products recommended', s.recommended],
               ['Leads', s.leads], ['Helpful votes', votes ? `${Math.round((s.up / votes) * 100)}%` : '–'],
-              ['Failed replies', s.failed]].map(([label, value]) => (
+              ['Failed replies', s.failed], ['Chats that opened WhatsApp', s.whatsapp]].map(([label, value]) => (
               <div key={label} className={card}>
                 <p className="text-xs text-stone-500">{label}</p>
                 <p className="text-3xl font-bold text-[#CF0470]">{value}</p>
