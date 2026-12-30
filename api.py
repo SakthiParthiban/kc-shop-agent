@@ -155,6 +155,22 @@ OFFER_WORDS = re.compile(r"\boffers?\b|\bdeals?\b|\bdiscounts?\b|\bsale\b|சல
 DETAIL_WORDS = re.compile(r"saree|silk|cotton|kids?|girl|frock|dress|pavadai|lehenga|watch|bag|jewel|\d|சேலை", re.I)
 
 
+# Words that show a message is Thanglish. Whole words only, so English never matches.
+THANGLISH_WORDS = re.compile(
+    r"\b(enna|ennoda|enoda|epdi|eppadi|eppo|enga|venum|vendum|venuma|irukk?a|irukku|irukkum|pannanum|pannunga|"
+    r"pannalam|kaatt?unga|kaatt?u|sollunga|theriyanum|pathi|kulla|varum|evlo|evvalavu|illa|vanakkam|"
+    r"anuppunga|podunga|vaanganum|seekiram)\b", re.I)
+
+
+def typed_language(message: str, chosen: str | None) -> str | None:
+    """What the customer actually typed wins over the language picked at the start."""
+    if re.search(r"[\u0B80-\u0BFF]", message):
+        return "ta"
+    if THANGLISH_WORDS.search(message):
+        return "tanglish"
+    return chosen
+
+
 def is_offer_question(message: str) -> bool:
     return (len(message) <= 60 and bool(OFFER_WORDS.search(message))
             and not DETAIL_WORDS.search(message))
@@ -262,11 +278,14 @@ def feedback(vote: Feedback, http: Request):
 class OrderLookup(BaseModel):
     order_number: str = Field(min_length=1, max_length=20)
     phone: str = Field(min_length=4, max_length=20)  # last 4 digits (a full number also works)
+    session_id: str = Field(default="", max_length=100)  # so the admin chat shows this check
+    lang: str | None = Field(default=None, max_length=10)
 
 
 @app.post("/api/order-status")
 def order_status(body: OrderLookup, http: Request):
-    """Order status for the "Track my order" form. Not logged, not sent to the AI.
+    """Order status for the "Track my order" form. Never sent to the AI. The check is
+    saved in that customer's chat, so the admin can see what they typed and got.
 
     A wrong order number and a wrong phone give the same answer, so nobody can
     use this to find out which order numbers exist."""
@@ -276,9 +295,9 @@ def order_status(body: OrderLookup, http: Request):
             store.allow(f"track:ip:{ip}", 6, 60) and store.allow(f"track:ip:{ip}", 40, 86400)
             and store.allow(f"track:order:{number}", 10, 3600)):
         return {"status": "limited"}
-    if not orders.configured():
-        return {"status": "unavailable"}
-    return orders.lookup(number, body.phone)
+    result = orders.lookup(number, body.phone) if orders.configured() else {"status": "unavailable"}
+    admin.log_order_check(body.session_id, number, re.sub(r"\D", "", body.phone)[-4:], body.lang, result)
+    return result
 
 
 @app.get("/api/health")
@@ -297,6 +316,8 @@ def chat(request: ChatRequest, http: Request):
     if not within_limits(http, request.session_id, "chat"):
         return limited_response("user", request.lang)
 
+    if not request.action:
+        request.lang = typed_language(message, request.lang)
     lang = request.lang or "en"
     if not request.action and lang in replies.CANCEL and is_cancel_request(message):
         history, note = store.load_session(request.session_id)
@@ -377,6 +398,7 @@ def chat_image(
 
     note = describe_match(result)
     text = message.strip()
+    lang = typed_language(text, lang)
     history, _ = store.load_session(session_id)
     history = trim_history(history)
     if text:

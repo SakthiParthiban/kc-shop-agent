@@ -67,13 +67,18 @@ def log_chat(path, req, res, status, ms):
         return
     reply = str(res.get("reply") or "")[:4000]
     failed = status >= 400 or reply.startswith("Sorry")
-    products = [{"title": str(p.get("title", ""))[:200], "price": p.get("price")}
+    products = [{"title": str(p.get("title", ""))[:200], "price": p.get("price"),
+                 **{k: p[k] for k in ("image_url", "product_url", "compare_at_price") if p.get(k)}}
                 for p in res.get("products") or [] if isinstance(p, dict)]
     turn = {"at": now(), "user": str(req.get("message") or "")[:1000], "reply": reply,
             "products": products, "failed": failed, "ms": ms,
             "photo": path.endswith("/image"), "budget": budget_of(str(req.get("message") or "")),
             # a photo's first match is the closest one to what was searched
             "categories": categories_of([p["title"] for p in (products[:1] if path.endswith("/image") else products)])}
+    # everything else the customer saw, so the admin can show the same screen
+    turn.update({k: res[k] for k in ("quick_replies", "collections", "stores", "tailoring",
+                                     "order_form", "order_purpose") if res.get(k)})
+    turn["lang"] = str(req.get("lang") or "en")[:10]
     if req.get("image"):
         turn["image"] = req["image"]
     db().conversations.update_one({"_id": sid}, {
@@ -81,6 +86,24 @@ def log_chat(path, req, res, status, ms):
         "$set": {"updated": now(), "ref": ref_of(sid), "lang": str(req.get("lang") or "en")[:10]}}, upsert=True)
     if failed:
         db().system_logs.insert_one({"at": now(), "path": path, "status": status, "session_id": sid})
+
+
+def log_order_check(sid, number, last4, lang, result):
+    """One order form submit, added to an existing chat. Never breaks the lookup."""
+    if not sid or sid.startswith("admin-test"):
+        return
+    replies = {"ok": "Order found. The customer saw these details.",
+               "not_found": "No match: wrong order number or phone digits.",
+               "unavailable": "Order check did not work (Shopify error or token missing)."}
+    turn = {"at": now(), "user": f"Order form: order {number}, phone ending {last4}",
+            "reply": replies.get(result["status"], result["status"]), "products": [],
+            "failed": result["status"] == "unavailable", "ms": 0, "lang": str(lang or "en")[:10],
+            "order_check": result}
+    try:
+        db().conversations.update_one({"_id": sid}, {
+            "$push": {"messages": {"$each": [turn], "$slice": -200}}, "$set": {"updated": now()}})
+    except Exception as error:
+        print("admin order log failed:", type(error).__name__)
 
 
 def thumbnail(body: bytes) -> str:
@@ -407,26 +430,29 @@ def save_order(order, topic):
         return
     ref = next((a["value"] for a in order.get("note_attributes", []) if a.get("name") == "_kc_ref"), None)
     chat = db().conversations.find_one({"ref": ref}) if ref else None
-    if not chat:
+    if not chat or chat["updated"] < now() - timedelta(days=30):  # 30 day window
         return
     suggested = {p["title"] for m in chat["messages"] for p in m["products"]}
     items = [{"title": i["title"], "qty": i["quantity"], "amount": float(i["price"]) * i["quantity"],
               "suggested": i["title"] in suggested} for i in order.get("line_items", [])]
     db().orders.update_one({"_id": str(order["id"])}, {"$setOnInsert": {
         "name": order.get("name"), "session_id": chat["_id"], "items": items, "at": now(),
-        "amount": sum(i["amount"] for i in items if i["suggested"])}}, upsert=True)
+        "amount": sum(i["amount"] for i in items if i["suggested"]),  # direct: chat showed it
+        "paid": float(order.get("total_price") or 0)}}, upsert=True)  # the order total Shopify shows
 
 
 @router.get("/sales")
 def sales(days: int = 30, role=Depends(user)):
     since = now() - timedelta(days=max(1, min(days, 365)))
     query = {"at": {"$gte": since}, "cancelled": {"$ne": True}}
-    orders = [o for o in db().orders.find(query).sort("at", -1) if o["amount"] > 0]
+    orders = list(db().orders.find(query).sort("at", -1))
     bought = Counter()
     for o in orders:
         for i in o["items"]:
-            if i["suggested"]:
-                bought[i["title"]] += i["qty"]
+            bought[i["title"]] += i["qty"]
+    for o in orders:
+        # everything a chat user bought; orders saved earlier have no "paid", so add up their items
+        o["amount"] = o.get("paid") or sum(i["amount"] for i in o["items"])
     return {"orders": len(orders), "revenue": sum(o["amount"] for o in orders),
             "clicks": db().clicks.count_documents({"at": {"$gte": since}}),
             "bought": bought.most_common(10), "recent": orders[:25]}

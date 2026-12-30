@@ -28,6 +28,17 @@ function loadSaved() {
   }
 }
 
+// Tells the store page this shopper used the chat, so a later order can be counted (30 days).
+// Same code as ref_of() in admin.py: the real session id never leaves the chat.
+async function shareRef(session) {
+  if (!EMBED) return
+  try {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(session))
+    const ref = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16)
+    window.parent.postMessage({ type: 'kc-ref', ref }, '*')
+  } catch { /* old browser: product links still carry kc_ref */ }
+}
+
 // Phone photos are often 4-8 MB, so shrink before uploading.
 async function compressImage(file, maxSide = 1280) {
   const bitmap = await createImageBitmap(file)
@@ -404,7 +415,10 @@ const TRACK_TEXT = {
 }
 const STAGE_STEP = { placed: 0, partial: 1, shipped: 1, out_for_delivery: 2, delivered: 3 }
 
-function OrderTrack({ lang, purpose = 'track' }) {
+let chatSession = '' // the order form tells the server which chat it belongs to
+
+// `saved` (admin only) is a past check, shown the way the customer saw it.
+function OrderTrack({ lang, purpose = 'track', saved }) {
   const t = TRACK_TEXT[lang] ?? TRACK_TEXT.en
   const rt = RETURN_TEXT[lang] ?? RETURN_TEXT.en
   const dt = DETAIL_TEXT[lang] ?? DETAIL_TEXT.en
@@ -412,7 +426,10 @@ function OrderTrack({ lang, purpose = 'track' }) {
   const [reason, setReason] = useState('')
   const [order, setOrder] = useState('')
   const [phone, setPhone] = useState('')
-  const [state, setState] = useState({ busy: false, error: '', result: null })
+  const [state, setState] = useState({
+    busy: false, result: saved?.order ?? null,
+    error: !saved || saved.status === 'ok' ? '' : saved.status === 'not_found' ? t.notFound : t.down,
+  })
 
   async function submit(e) {
     e.preventDefault()
@@ -422,7 +439,7 @@ function OrderTrack({ lang, purpose = 'track' }) {
     try {
       const res = await fetch(ORDER_URL, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order_number: order, phone: phone.replace(/\D/g, '').slice(-4) }),
+        body: JSON.stringify({ order_number: order, phone: phone.replace(/\D/g, '').slice(-4), session_id: chatSession, lang }),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
@@ -592,7 +609,7 @@ function TailoringCard({ groups, lang }) {
 
 const PAGE_SIZE = 4 // product cards shown at once
 
-function Message({ message, onVote, chips, onChip, onView, lang }) {
+export function Message({ message, onVote, chips, onChip, onView, lang }) {
   const [shown, setShown] = useState(PAGE_SIZE)
   if (message.role === 'user') {
     return (
@@ -644,7 +661,7 @@ function Message({ message, onVote, chips, onChip, onView, lang }) {
         </>
       )}
       {message.tailoring?.length > 0 && <TailoringCard groups={message.tailoring} lang={lang} />}
-      {message.orderForm && <OrderTrack lang={lang} purpose={message.orderPurpose} />}
+      {message.orderForm && <OrderTrack lang={lang} purpose={message.orderPurpose} saved={message.orderCheck} />}
       {message.collections?.length > 0 && <CollectionLinks collections={message.collections} />}
       {message.stores?.length > 0 && (
         <Carousel>
@@ -700,6 +717,7 @@ export default function App() {
   const [confirmClose, setConfirmClose] = useState(false) // "Close or minimize?" question is showing
 
   useEffect(() => {
+    chatSession = sessionId.current
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         at: Date.now(), open: PAGE ? Boolean(saved?.open) : open, lang, session: sessionId.current,
@@ -755,6 +773,7 @@ export default function App() {
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
+      if (!data.order_form) shareRef(session) // only tracking an order is not shopping
       if (session !== sessionId.current) return // chat was closed meanwhile
       add({
         role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,
@@ -806,6 +825,7 @@ export default function App() {
       const res = await fetch(`${API_URL}/image`, { method: 'POST', body: form })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
+      shareRef(session)
       if (session !== sessionId.current) return // chat was closed meanwhile
       add({
         role: 'bot', text: data.reply, products: data.products, chips: data.quick_replies,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Menu, X, BarChart3, Bot, LogOut, MessagesSquare, ShoppingBag, ThumbsUp, Activity, Download, ExternalLink, ArrowUpRight, Mail, Lock, Eye, EyeOff, IndianRupee } from 'lucide-react'
+import { Message } from './App.jsx'
 
 const BASE = import.meta.env.DEV ? 'http://localhost:8000/api' : '/api'
 const card = 'rounded-2xl bg-white p-4 break-words ring-1 ring-black/[.04] shadow-[0_8px_30px_rgba(20,0,10,.05)]'
@@ -262,48 +263,44 @@ function Sales({ api, open }) {
         {[7, 30, 90, 365].map((d) => <option key={d} value={d}>Last {d} days</option>)}
       </select>
       <div className="grid gap-3 md:grid-cols-3">
-        {[['Product clicks', num(data.clicks)], ['Orders with suggested products', num(data.orders)],
-        ['Suggested product sales', `₹${num(Math.round(data.revenue))}`]].map(([label, value]) => (
+        {[['Product clicks', num(data.clicks)], ['Orders from chat users', num(data.orders)],
+        ['Sales from chat users', `₹${num(Math.round(data.revenue))}`]].map(([label, value]) => (
           <div key={label} className={card}>
             <p className="text-xs text-stone-500">{label}</p>
             <p className="text-3xl font-bold text-[#CF0470]">{value}</p>
           </div>
         ))}
       </div>
-      <Bars title="Bought after AI suggestion" rows={data.bought} />
+      <Bars title="Bought by chat users" rows={data.bought} />
       {data.recent.map((o) => (
         <button key={o._id} className={`${card} block w-full text-left text-sm`} onClick={() => open(o.session_id)}>
           <b>{o.name}</b> · ₹{o.amount} · {when(o.at)}
-          {o.items.filter((i) => i.suggested).map((i, n) => <p key={n}>{i.title} × {i.qty}</p>)}
+          {o.items.map((i, n) => <p key={n}>{i.title} × {i.qty}</p>)}
         </button>
       ))}
     </div>
   )
 }
 
+// Shows each turn with the same components the customer sees in the chat widget.
 function Chat({ api, id }) {
   const { data, error } = useData(api, `/admin/conversations/${encodeURIComponent(id)}`)
   if (!data) return <Status error={error} />
+  const none = () => {} // read only: buttons do nothing here
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-[420px] space-y-4">
       {data.messages.map((m, i) => (
-        <div key={i} className="space-y-2 text-sm">
+        <div key={i} className="space-y-3">
           <p className="text-center text-[11px] text-stone-400">{when(m.at)}{m.failed && ', failed'}</p>
-          {m.image && <img src={m.image} alt="Photo sent by the customer" className="ml-auto max-h-64 max-w-[60%] rounded-2xl border border-black/10" />}
-          <p className="ml-auto w-fit max-w-[80%] rounded-2xl rounded-br-md bg-[#CF0470] px-4 py-2 break-words text-white">{m.user || '[Photo]'}</p>
-          <p className="w-fit max-w-[80%] rounded-2xl rounded-bl-md bg-stone-100 px-4 py-2 break-words whitespace-pre-wrap">{m.reply}</p>
-          {m.products.length > 0 && (
-            <div className="flex gap-3 overflow-x-auto pb-2">
-              {m.products.map((p, n) => (
-                <a key={n} href={p.url} target="_blank" rel="noreferrer" className="w-36 shrink-0 overflow-hidden rounded-xl border border-black/10 bg-white">
-                  {p.image ? <img src={p.image} alt="" loading="lazy" className="h-44 w-full object-cover" />
-                    : <span className="grid h-44 place-items-center bg-stone-100 text-xs text-stone-400">No photo</span>}
-                  <span className="line-clamp-2 px-2 pt-2 text-xs">{p.title}</span>
-                  <b className="block px-2 pb-2 text-[#CF0470]">₹{p.price}</b>
-                </a>
-              ))}
-            </div>
-          )}
+          <Message message={{ role: 'user', image: m.image, text: m.image ? m.user.replace('[Photo]', '').trim() : m.user }} />
+          <Message key={i} chips={m.quick_replies} onChip={none} onView={none} lang={m.lang || data.lang}
+            message={{
+              role: 'bot', text: m.reply, orderForm: !!m.order_check, orderCheck: m.order_check,
+              orderPurpose: 'details', collections: m.collections, stores: m.stores, tailoring: m.tailoring,
+              // older chats saved only title and price; the rest comes from the catalogue
+              products: m.products.map((p) => ({ ...p, image_url: p.image_url || p.image, product_url: p.product_url || p.url })),
+            }} />
+          {m.order_form && <p className="ml-[52px] text-xs text-stone-500">[Order tracking form shown]</p>}
         </div>
       ))}
     </div>
