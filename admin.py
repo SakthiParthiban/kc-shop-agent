@@ -428,7 +428,8 @@ def save_order(order, topic):
     if topic == "orders/cancelled":
         db().orders.update_one({"_id": str(order["id"])}, {"$set": {"cancelled": True}})
         return
-    ref = next((a["value"] for a in order.get("note_attributes", []) if a.get("name") == "_kc_ref"), None)
+    attrs = {a.get("name"): a.get("value") for a in order.get("note_attributes", [])}
+    ref = attrs.get("_kc_ai_assistant") or attrs.get("_kc_ref")  # _kc_ref: carts tagged earlier
     chat = db().conversations.find_one({"ref": ref}) if ref else None
     if not chat or chat["updated"] < now() - timedelta(days=30):  # 30 day window
         return
