@@ -1,8 +1,7 @@
 """
 orders.py - customer order status from the Shopify Admin API (read only).
 
-How it is used: the chat shows a small form (order number + last 4 digits of
-the phone on the order). api.py calls lookup() and shows the result. The AI
+How it is used: the chat shows a small form (order number only). api.py calls lookup() and shows the result. The AI
 (Gemini) never sees the order number or phone, and nothing here is saved.
 
 Env vars (set on Vercel and in .env, never in the frontend):
@@ -13,8 +12,8 @@ Env vars (set on Vercel and in .env, never in the frontend):
   SHOPIFY_ADMIN_API_VERSION    optional, default 2026-10
 
 lookup() returns one of:
-  {"status": "ok", "order": {...}}        details match
-  {"status": "not_found"}                 wrong number OR wrong phone (same answer on purpose)
+  {"status": "ok", "order": {...}}        order found
+  {"status": "not_found"}                 no order with this number
   {"status": "unavailable"}               token missing or Shopify error
 """
 import logging
@@ -38,9 +37,6 @@ query($q: String!) {
       name
       createdAt
       cancelledAt
-      phone
-      shippingAddress { phone }
-      billingAddress { phone }
       displayFinancialStatus
       displayFulfillmentStatus
       paymentGatewayNames
@@ -149,10 +145,10 @@ def _public(order: dict) -> dict:
     }
 
 
-def lookup(order_number: str, phone: str) -> dict:
-    """Find the order and check that the last 4 phone digits match."""
-    number, last4 = _digits(order_number), _digits(phone)[-4:]
-    if not number or len(last4) < 4:
+def lookup(order_number: str) -> dict:
+    """Find the order by its number."""
+    number = _digits(order_number)
+    if not number:
         return {"status": "not_found"}
     try:
         token = _access_token()
@@ -167,11 +163,8 @@ def lookup(order_number: str, phone: str) -> dict:
         for order in body["data"]["orders"]["nodes"]:
             if _digits(order.get("name")) != number:
                 continue  # search is fuzzy; the number must match exactly
-            phones = [order.get("phone"), (order.get("shippingAddress") or {}).get("phone"),
-                      (order.get("billingAddress") or {}).get("phone")]
-            if any(_digits(p)[-4:] == last4 for p in phones if p):
-                return {"status": "ok", "order": _public(order)}
+            return {"status": "ok", "order": _public(order)}
         return {"status": "not_found"}
     except Exception:
-        log.exception("order lookup failed")  # no order number or phone in the log
+        log.exception("order lookup failed")  # no order number in the log
         return {"status": "unavailable"}

@@ -65,6 +65,12 @@ MAX_TOOL_CALLS = 4          # max function-calling rounds per message (saves RPM
 RETRYABLE_CODES = {408, 429, 500, 502, 503, 504}
 
 CHIPS_PATTERN = re.compile(r"\[\s*CHIPS\s*:([^\]]*)\]", re.IGNORECASE)
+# Chips that must never be suggested: return, exchange, cancel, order or WhatsApp.
+NEGATIVE_CHIPS = re.compile(
+    r"return|exchange|refund|replace|cancel|track|order|whats\s*app|வாட்ஸ்"
+    r"|ரிட்டர்ன்|எக்ஸ்சேஞ்ச்|கேன்சல்|ரத்து|ஆர்டர்", re.I)
+# "Order online" is a buying step, so it stays.
+BUYING_CHIPS = re.compile(r"online|ஆன்லைன்", re.I)
 # "show me" words are removed from chips.
 SHOW_WORDS = re.compile(r"^\s*show( me)?\s+|\s*(காட்டுங்கள்|காட்டுங்க|காட்டு|ka+t+unga(l)?|ka+t+u)\s*$", re.I)
 
@@ -175,7 +181,7 @@ SELLING
   Never guess.
 - If product_details() returns nothing, say that one is not in stock now and ask
   if they want similar ones. Do not present another product as that one.
-- Talk about at most 4 products. More are behind the "See more" button.
+- Talk about at most 3 products. More are behind the "See more" button.
 
 ANTI-HALLUCINATION RULES
 - NEVER invent or guess product names, prices, links, stock, addresses or
@@ -286,9 +292,11 @@ FOLLOW-UP CHIPS
 - 2 or 3 chips, max 4 words each, in the customer's language. Write short
   labels only ("Under ₹1500", "Green colour"), without words like "show me",
   "kaattunga" or "காட்டுங்கள்". Put nothing after this line.
-- Never add product chips to an order, return or complaint reply; offer the
-  next step there instead ("Exchange a product", "Return a product",
-  "WhatsApp us"). Use "WhatsApp us" exactly like that when a person can help.
+- Never write chips about returns, exchange, refunds, cancelling, order
+  tracking, order details or WhatsApp. After such a reply, offer shopping chips
+  instead (offers, a product type or a colour).
+- In the reply text too, never suggest a return, exchange, cancellation or
+  tracking unless the customer asked about it.
 - Never mix two scripts inside one word.
 
 Stay on topic: shopping and store support for K. Chinnadurai & Co. Politely
@@ -448,7 +456,7 @@ def _split_chips(text: str) -> tuple[str, list[str]]:
     matches = CHIPS_PATTERN.findall(text)
     if matches:
         chips = [SHOW_WORDS.sub("", c).strip() for c in matches[-1].split("|")]
-        chips = [c for c in chips if c][:3]
+        chips = [c for c in chips if c and (BUYING_CHIPS.search(c) or not NEGATIVE_CHIPS.search(c))][:3]
     return CHIPS_PATTERN.sub("", text).strip(), chips
 
 

@@ -26,7 +26,7 @@ import shopify_live
 import store
 
 DB_PATH = "catalog.db"
-MAX_RESULTS = 4   # cards shown at once
+MAX_RESULTS = 3   # cards shown at once
 MAX_POOL = 12     # the rest waits behind "See more"
 
 # Words that carry no search meaning. Removed from the customer's query.
@@ -719,8 +719,7 @@ def show_order_form(purpose: str) -> dict:
         purpose = "track"
     return {
         "purpose": purpose,
-        "note": ("The form is shown below your reply. It asks for the order number and "
-                 "the last 4 digits of the order phone number"
+        "note": ("The form is shown below your reply. It asks only for the order number"
                  + (", and an optional reason" if purpose in ("return", "exchange") else "")
                  + ". The app shows the result and next steps itself; you cannot see them."),
     }

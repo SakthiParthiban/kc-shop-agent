@@ -385,28 +385,28 @@ const DETAIL_TEXT = {
 const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const rupees = (n) => `₹${Number(n).toLocaleString('en-IN')}`
 
-// Order form for tracking, details, return and exchange. The order number and phone go straight to /api/order-status
+// Order form for tracking, details, return and exchange. The order number goes straight to /api/order-status
 // (not to the AI chat) and are never saved in the browser.
 const TRACK_TEXT = {
-  en: { order: 'Order number (e.g. 1234)', phone: 'Phone last 4 digits', go: 'Check status', busy: 'Checking...',
-        missing: 'Please enter the order number and 4 digits.',
-        notFound: 'I could not match these details. Please check the order number and the phone number used for the order, or call +91 94882 02320 or WhatsApp +91 63841 11286.',
+  en: { order: 'Type order number (e.g. 1234)', label: 'Enter your order number', hint: 'You can find it in the order confirmation email or WhatsApp message you received.', go: 'Check status', busy: 'Checking...',
+        missing: 'Please enter your order number.',
+        notFound: 'I could not match these details. Please check the order number in your confirmation email or WhatsApp, or call +91 94882 02320 or WhatsApp +91 63841 11286.',
         limited: 'Too many tries. Please wait a little, or call +91 94882 02320 or WhatsApp +91 63841 11286.',
         down: 'Order status is not available right now. Please call +91 94882 02320 or WhatsApp +91 63841 11286.',
         steps: ['Confirmed', 'Shipped', 'Out for delivery', 'Delivered'],
         stages: { cancelled: 'This order is cancelled.', returned: 'This order was returned.', partial: 'Part of your order has shipped.', placed: 'Your order is confirmed and being prepared.', shipped: 'Your order has shipped.', out_for_delivery: 'Your order is out for delivery.', delivered: 'Your order was delivered.' },
         payment: 'Payment', track: 'Track parcel', est: 'Expected delivery', again: 'Check another order' },
-  ta: { order: 'ஆர்டர் எண் (எ.கா. 1234)', phone: 'போன் கடைசி 4 இலக்கம்', go: 'நிலை பார்க்க', busy: 'பார்க்கிறேன்...',
-        missing: 'ஆர்டர் எண் மற்றும் 4 இலக்கங்களை உள்ளிடுங்கள்.',
-        notFound: 'இந்த விவரங்கள் பொருந்தவில்லை. ஆர்டர் எண்ணையும் ஆர்டரில் கொடுத்த போன் நம்பரையும் சரிபார்க்கவும், அல்லது call +91 94882 02320 / WhatsApp +91 63841 11286.',
+  ta: { order: 'ஆர்டர் எண் (எ.கா. 1234)', label: 'உங்கள் ஆர்டர் எண்ணை உள்ளிடுங்கள்', hint: 'உங்களுக்கு வந்த ஆர்டர் உறுதிப்படுத்தல் email அல்லது WhatsApp மெசேஜில் ஆர்டர் எண் இருக்கும்.', go: 'நிலை பார்க்க', busy: 'பார்க்கிறேன்...',
+        missing: 'உங்கள் ஆர்டர் எண்ணை உள்ளிடுங்கள்.',
+        notFound: 'இந்த விவரங்கள் பொருந்தவில்லை. உங்கள் confirmation email அல்லது WhatsApp-ல் உள்ள ஆர்டர் எண்ணைச் சரிபார்க்கவும், அல்லது call +91 94882 02320 / WhatsApp +91 63841 11286.',
         limited: 'அதிக முயற்சிகள். சிறிது நேரம் கழித்து முயலவும், அல்லது call +91 94882 02320 / WhatsApp +91 63841 11286.',
         down: 'ஆர்டர் நிலை இப்போது கிடைக்கவில்லை. call +91 94882 02320 / WhatsApp +91 63841 11286.',
         steps: ['உறுதி', 'அனுப்பப்பட்டது', 'டெலிவரிக்கு வெளியே', 'டெலிவரி ஆனது'],
         stages: { cancelled: 'இந்த ஆர்டர் ரத்து செய்யப்பட்டது.', returned: 'இந்த ஆர்டர் திரும்பப் பெறப்பட்டது.', partial: 'உங்கள் ஆர்டரின் ஒரு பகுதி அனுப்பப்பட்டது.', placed: 'உங்கள் ஆர்டர் உறுதியாகி தயாராகிறது.', shipped: 'உங்கள் ஆர்டர் அனுப்பப்பட்டது.', out_for_delivery: 'உங்கள் ஆர்டர் டெலிவரிக்கு வந்துகொண்டிருக்கிறது.', delivered: 'உங்கள் ஆர்டர் டெலிவரி ஆனது.' },
         payment: 'பணம்', track: 'பார்சல் டிராக் செய்ய', est: 'எதிர்பார்க்கும் டெலிவரி', again: 'வேறு ஆர்டர் பார்க்க' },
-  tanglish: { order: 'Order number (e.g. 1234)', phone: 'Phone last 4 digits', go: 'Status paaru', busy: 'Paakkuren...',
-        missing: 'Order number-um 4 digits-um kudunga.',
-        notFound: 'Indha details match aagala. Order number-um, order-la kudutha phone number-um check pannunga, illa call +91 94882 02320 / WhatsApp +91 63841 11286.',
+  tanglish: { order: 'Order number type pannunga (e.g. 1234)', label: 'Unga order number kudunga', hint: 'Ungalukku vandha order confirmation email illa WhatsApp message-la order number irukkum.', go: 'Status paaru', busy: 'Paakkuren...',
+        missing: 'Unga order number kudunga.',
+        notFound: 'Indha details match aagala. Confirmation email illa WhatsApp-la irukka order number-ah check pannunga, illa call +91 94882 02320 / WhatsApp +91 63841 11286.',
         limited: 'Neraya muraiyi try pannitteenga. Konjam neram kazhichu try pannunga, illa call +91 94882 02320 / WhatsApp +91 63841 11286.',
         down: 'Order status ippo kedaikkala. call +91 94882 02320 illa WhatsApp +91 63841 11286.',
         steps: ['Confirmed', 'Shipped', 'Out for delivery', 'Delivered'],
@@ -425,7 +425,6 @@ function OrderTrack({ lang, purpose = 'track', saved }) {
   const isReturn = purpose === 'return' || purpose === 'exchange'
   const [reason, setReason] = useState('')
   const [order, setOrder] = useState('')
-  const [phone, setPhone] = useState('')
   const [state, setState] = useState({
     busy: false, result: saved?.order ?? null,
     error: !saved || saved.status === 'ok' ? '' : saved.status === 'not_found' ? t.notFound : t.down,
@@ -434,12 +433,12 @@ function OrderTrack({ lang, purpose = 'track', saved }) {
   async function submit(e) {
     e.preventDefault()
     if (state.busy) return
-    if (!order.replace(/\D/g, '') || phone.replace(/\D/g, '').length < 4) return setState({ busy: false, error: t.missing, result: null })
+    if (!order.replace(/\D/g, '')) return setState({ busy: false, error: t.missing, result: null })
     setState({ busy: true, error: '', result: null })
     try {
       const res = await fetch(ORDER_URL, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order_number: order, phone: phone.replace(/\D/g, '').slice(-4), session_id: chatSession, lang }),
+        body: JSON.stringify({ order_number: order, session_id: chatSession, lang }),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
@@ -448,7 +447,6 @@ function OrderTrack({ lang, purpose = 'track', saved }) {
     } catch {
       setState({ busy: false, result: null, error: t.down })
     }
-    setPhone('') // do not keep the phone digits on screen
   }
 
   const r = state.result
@@ -523,8 +521,10 @@ function OrderTrack({ lang, purpose = 'track', saved }) {
   return (
     <form onSubmit={submit} className="ml-[52px] max-w-[78%] space-y-2 rounded-2xl border border-[#DCDBD5] bg-[#F5F4F0] p-3">
       <div className="flex flex-col gap-2">
-        <input value={order} onChange={(e) => setOrder(e.target.value)} maxLength={20} inputMode="numeric" placeholder={t.order} aria-label={t.order} className={field} />
-        <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={12} inputMode="numeric" autoComplete="off" placeholder={t.phone} aria-label={t.phone} className={`${field}`} />
+        <p className="text-xs font-semibold text-[#B00E58]">{t.label}</p>
+        <input value={order} onChange={(e) => setOrder(e.target.value)} maxLength={20} inputMode="numeric" autoFocus={!saved} placeholder={t.order} aria-label={t.label}
+          className={`${field} border-2 !border-[#D7116A] focus:ring-2 focus:ring-[#D7116A]/25`} />
+        <p className="text-xs leading-snug text-[#5C3A48]">{t.hint}</p>
         {isReturn && <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder={rt.reason} aria-label={rt.reason} className={field} />}
       </div>
       {state.error && <p role="alert" className="text-xs text-[#B3261E]">{state.error}</p>}
@@ -607,7 +607,7 @@ function TailoringCard({ groups, lang }) {
   )
 }
 
-const PAGE_SIZE = 4 // product cards shown at once
+const PAGE_SIZE = 3 // product cards shown at once
 
 export function Message({ message, onVote, chips, onChip, onView, lang }) {
   const [shown, setShown] = useState(PAGE_SIZE)

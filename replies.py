@@ -42,12 +42,9 @@ QUICK = {
 }
 
 TRACK = {
-    "en": "Sure, let me check your order. Please enter your order number and the last 4 digits "
-          "of the phone number on the order. These are used only to find your order.",
-    "ta": "சரி, உங்கள் ஆர்டரைப் பார்க்கிறேன். ஆர்டர் எண்ணையும், ஆர்டரில் உள்ள போன் நம்பரின் "
-          "கடைசி 4 இலக்கங்களையும் கொடுங்கள். இவை உங்கள் ஆர்டரைக் கண்டுபிடிக்க மட்டுமே பயன்படும்.",
-    "tanglish": "Sure, order-ah paakalaam. Order number-um, order-la kudutha phone number-oda last 4 "
-                "digits-um kudunga. Idhu unga order-ah kandupidikka mattum dhaan.",
+    "en": "Sure, let me check your order. Please type your order number in the box below.",
+    "ta": "சரி, உங்கள் ஆர்டரைப் பார்க்கிறேன். கீழே உள்ள பெட்டியில் உங்கள் ஆர்டர் எண்ணை டைப் செய்யுங்கள்.",
+    "tanglish": "Sure, order-ah paakalaam. Keezha irukka box-la unga order number type pannunga.",
 }
 
 # Shown when a limit is reached. Plain 200 replies (never a 429). The WhatsApp link
@@ -87,20 +84,20 @@ CHIPS = {
            "no_offers": ["Silk sarees under ₹1500", "Cotton sarees"],
            "collections": ["Wedding sarees", "Kids wear"],
            "stores": ["Shop timings", "Silk sarees"],
-           "shipping": ["Return a product", "Exchange a product"],
-           "video": ["WhatsApp us"]},
+           "shipping": ["Offers & Deals", "Silk sarees"],
+           "video": ["Silk sarees", "Offers & Deals"]},
     "ta": {"offers": ["₹1500-க்குள் சலுகைகள்", "பட்டு சேலை சலுகைகள்"],
            "no_offers": ["₹1500-க்குள் பட்டு சேலை", "காட்டன் சேலை"],
            "collections": ["கல்யாண சேலை", "குழந்தைகள் உடை"],
            "stores": ["கடை நேரம்", "பட்டு சேலை"],
-           "shipping": ["ரிட்டர்ன் செய்ய வேண்டும்", "எக்ஸ்சேஞ்ச் வேண்டும்"],
-           "video": ["WhatsApp us"]},
+           "shipping": ["சலுகைகள்", "பட்டு சேலை"],
+           "video": ["பட்டு சேலை", "சலுகைகள்"]},
     "tanglish": {"offers": ["1500 kulla offers", "Silk saree offers"],
                  "no_offers": ["1500 kulla silk saree", "Cotton sarees"],
                  "collections": ["Wedding sarees", "Kids wear"],
                  "stores": ["Shop timing", "Silk sarees"],
-                 "shipping": ["Return pannanum", "Exchange venum"],
-                 "video": ["WhatsApp us"]},
+                 "shipping": ["Offers", "Silk sarees"],
+                 "video": ["Silk sarees", "Offers"]},
 }
 
 
@@ -140,33 +137,36 @@ Cancel option theriyalaya? Contact pannunga: {_WA}""",
 
 
 # The next step offered under a reply, so the customer never has to think what to type.
-# "WhatsApp us" opens WhatsApp directly (handled in App.jsx).
+# Order, return and cancel replies lead back to shopping: never suggest those actions or WhatsApp.
+SALES_EN = ["Offers & Deals", "Silk sarees", "Red sarees"]
+SALES_TA = ["சலுகைகள்", "பட்டு சேலை", "சிவப்பு சேலை"]
+SALES_TL = ["Offers", "Silk sarees", "Red sarees"]
 NEXT = {
-    "en": {"cancel": ["Track my order", "WhatsApp us"],
-           "track": ["Order details", "Exchange a product", "WhatsApp us"],
-           "details": ["Track my order", "Return a product", "Exchange a product"],
-           "return": ["Exchange a product", "WhatsApp us"],
-           "exchange": ["Return a product", "WhatsApp us"],
+    "en": {"cancel": SALES_EN,
+           "track": SALES_EN,
+           "details": SALES_EN,
+           "return": SALES_EN,
+           "exchange": SALES_EN,
            "branch": ["Silk sarees", "Offers & Deals"],
            "products": ["Under ₹1500", "Offers & Deals", "Zip & Go"],
            "stores": ["Shop timings", "Silk sarees"],
            "collections": ["Silk sarees", "Cotton sarees"],
            "other": ["Silk sarees", "Offers & Deals", "Zip & Go"]},
-    "ta": {"cancel": ["ஆர்டர் நிலை", "WhatsApp us"],
-           "track": ["ஆர்டர் விவரம்", "எக்ஸ்சேஞ்ச் வேண்டும்", "WhatsApp us"],
-           "details": ["ஆர்டர் நிலை", "ரிட்டர்ன் செய்ய வேண்டும்", "எக்ஸ்சேஞ்ச் வேண்டும்"],
-           "return": ["எக்ஸ்சேஞ்ச் வேண்டும்", "WhatsApp us"],
-           "exchange": ["ரிட்டர்ன் செய்ய வேண்டும்", "WhatsApp us"],
+    "ta": {"cancel": SALES_TA,
+           "track": SALES_TA,
+           "details": SALES_TA,
+           "return": SALES_TA,
+           "exchange": SALES_TA,
            "branch": ["பட்டு சேலை", "சலுகைகள்"],
            "products": ["₹1500-க்குள்", "சலுகைகள்", "Zip & Go"],
            "stores": ["கடை நேரம்", "பட்டு சேலை"],
            "collections": ["பட்டு சேலை", "காட்டன் சேலை"],
            "other": ["பட்டு சேலை", "சலுகைகள்", "Zip & Go"]},
-    "tanglish": {"cancel": ["Track my order", "WhatsApp us"],
-                 "track": ["Order details", "Exchange venum", "WhatsApp us"],
-                 "details": ["Track my order", "Return pannanum", "Exchange venum"],
-                 "return": ["Exchange venum", "WhatsApp us"],
-                 "exchange": ["Return pannanum", "WhatsApp us"],
+    "tanglish": {"cancel": SALES_TL,
+                 "track": SALES_TL,
+                 "details": SALES_TL,
+                 "return": SALES_TL,
+                 "exchange": SALES_TL,
                  "branch": ["Silk sarees", "Offers"],
                  "products": ["1500 kulla", "Offers", "Zip & Go"],
                  "stores": ["Shop timing", "Silk sarees"],

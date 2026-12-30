@@ -177,7 +177,7 @@ def is_offer_question(message: str) -> bool:
 
 
 # "Where is my order?" in any form: show the order form (no AI call, and the
-# order number / phone are typed into the form, never into the AI chat).
+# order number is typed into the form, never into the AI chat).
 TRACK_WORDS = re.compile(
     r"track|\border\s*(status|update|details?)|(where|status|enga|eppo|when).{0,25}(order|parcel|courier)"
     r"|(order|parcel|courier).{0,25}(status|enga|eppo|varum|vanthucha|reach|delivered|late)"
@@ -277,7 +277,6 @@ def feedback(vote: Feedback, http: Request):
 
 class OrderLookup(BaseModel):
     order_number: str = Field(min_length=1, max_length=20)
-    phone: str = Field(min_length=4, max_length=20)  # last 4 digits (a full number also works)
     session_id: str = Field(default="", max_length=100)  # so the admin chat shows this check
     lang: str | None = Field(default=None, max_length=10)
 
@@ -287,16 +286,16 @@ def order_status(body: OrderLookup, http: Request):
     """Order status for the "Track my order" form. Never sent to the AI. The check is
     saved in that customer's chat, so the admin can see what they typed and got.
 
-    A wrong order number and a wrong phone give the same answer, so nobody can
-    use this to find out which order numbers exist."""
+    Only the order number is asked, so the rate limits below are what slow down
+    anyone trying numbers one by one."""
     number = re.sub(r"\D", "", body.order_number)
     ip = client_ip(http)
     if not number or not (
             store.allow(f"track:ip:{ip}", 6, 60) and store.allow(f"track:ip:{ip}", 40, 86400)
             and store.allow(f"track:order:{number}", 10, 3600)):
         return {"status": "limited"}
-    result = orders.lookup(number, body.phone) if orders.configured() else {"status": "unavailable"}
-    admin.log_order_check(body.session_id, number, re.sub(r"\D", "", body.phone)[-4:], body.lang, result)
+    result = orders.lookup(number) if orders.configured() else {"status": "unavailable"}
+    admin.log_order_check(body.session_id, number, body.lang, result)
     return result
 
 
