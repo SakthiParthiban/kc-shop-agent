@@ -102,6 +102,8 @@ def log_order_check(sid, number, last4, lang, result):
     try:
         db().conversations.update_one({"_id": sid}, {
             "$push": {"messages": {"$each": [turn], "$slice": -200}}, "$set": {"updated": now()}})
+        if turn["failed"]:  # so the System page lists it too
+            db().system_logs.insert_one({"at": now(), "path": "/api/order-status", "status": 200, "session_id": sid})
     except Exception as error:
         print("admin order log failed:", type(error).__name__)
 
