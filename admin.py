@@ -3,6 +3,7 @@ import base64, csv, hashlib, hmac, io, json, os, re, sqlite3, time
 from pathlib import Path
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from urllib.parse import unquote
 
 from bson import ObjectId
 from bson.codec_options import CodecOptions
@@ -61,7 +62,16 @@ def budget_of(text):
     return "Above ₹10000"
 
 
-def log_chat(path, req, res, status, ms):
+def location_of(scope):
+    """City and state that Vercel works out from the visitor's IP (live only). The IP is not saved."""
+    headers = dict(scope.get("headers") or [])
+    read = lambda name: unquote(headers.get(name, b"").decode("latin-1"))[:80]
+    place = {"city": read(b"x-vercel-ip-city"), "region": read(b"x-vercel-ip-country-region"),
+             "country": read(b"x-vercel-ip-country")}
+    return place if place["city"] else {}
+
+
+def log_chat(path, req, res, status, ms, location=None):
     sid = str(req.get("session_id") or "unknown")[:100]
     if sid.startswith("admin-test"):
         return
@@ -81,9 +91,12 @@ def log_chat(path, req, res, status, ms):
     turn["lang"] = str(req.get("lang") or "en")[:10]
     if req.get("image"):
         turn["image"] = req["image"]
+    fields = {"updated": now(), "ref": ref_of(sid), "lang": str(req.get("lang") or "en")[:10]}
+    if location:
+        fields["location"] = location
     db().conversations.update_one({"_id": sid}, {
         "$push": {"messages": {"$each": [turn], "$slice": -200}},
-        "$set": {"updated": now(), "ref": ref_of(sid), "lang": str(req.get("lang") or "en")[:10]}}, upsert=True)
+        "$set": fields}, upsert=True)
     if failed:
         db().system_logs.insert_one({"at": now(), "path": path, "status": status, "session_id": sid})
 
@@ -157,7 +170,7 @@ class ChatLogger:
                             q["message"] = f"[Photo] {q.get('message', '')}".strip()
                             q["image"] = thumbnail(bytes(req))
                         await run_in_threadpool(log_chat, path, q, json.loads(res), status[0],
-                                                int((time.time() - start) * 1000))
+                                                int((time.time() - start) * 1000), location_of(scope))
                     except Exception as error:  # logging must never break the chat
                         print("admin log failed:", type(error).__name__)
                     body = bytes(res)
@@ -271,12 +284,22 @@ def stats(days: int = 30, role=Depends(user)):
     chats = turns = failed = photos = 0
     daily_chats = Counter()
     categories, budgets, photo_top = Counter(), Counter(), Counter()
+    cities, states, countries = Counter(), Counter(), Counter()
     for c in db().conversations.find({"updated": {"$gte": since}}).sort("updated", -1).limit(5000):
         messages = [m for m in c["messages"] if m["at"] >= since]
         chats += 1
         turns += len(messages)
         daily_chats.update({m["at"].astimezone(IST).strftime("%m-%d") for m in messages})
         langs[c.get("lang", "en")] += 1
+        place = c.get("location")
+        if place:  # codes like IN and IN-TN; the admin page turns them into names
+            country = place["country"]
+            state = f'{country}-{place["region"]}' if country and place["region"] else ""
+            cities[(place["city"], state or country)] += 1
+            if state:
+                states[state] += 1
+            if country:
+                countries[country] += 1
         for m in messages:
             daily[m["at"].astimezone(IST).strftime("%m-%d")] += 1
             failed += m["failed"]
@@ -301,6 +324,9 @@ def stats(days: int = 30, role=Depends(user)):
         "photo_top": photo_top.most_common(10), "clicked": clicked,
         "daily": sorted(daily.items()), "daily_chats": sorted(daily_chats.items()),
         "languages": langs.most_common(), "top": top.most_common(10),
+        "cities": [[city, area, n] for (city, area), n in cities.most_common(20)],
+        "states": states.most_common(20), "countries": countries.most_common(20),
+        "located": sum(1 for _ in cities.elements()),
         "terms": {k: v.most_common(8) for k, v in terms.items()},
         "products": {t: shop[t] for t, _ in top.most_common(10) + photo_top.most_common(10) + clicked if t in shop},
     }

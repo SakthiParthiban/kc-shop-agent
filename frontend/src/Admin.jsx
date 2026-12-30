@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Menu, X, BarChart3, Bot, LogOut, MessagesSquare, ShoppingBag, ThumbsUp, Activity, Download, ExternalLink, ArrowUpRight, Mail, Lock, Eye, EyeOff, IndianRupee } from 'lucide-react'
+import { Menu, X, BarChart3, Bot, LogOut, MessagesSquare, ShoppingBag, ThumbsUp, Activity, Download, ExternalLink, ArrowUpRight, MapPin, Mail, Lock, Eye, EyeOff, IndianRupee } from 'lucide-react'
 import { Message } from './App.jsx'
 
 const BASE = import.meta.env.DEV ? 'http://localhost:8000/api' : '/api'
@@ -253,6 +253,35 @@ function Demand({ api, days }) {
   )
 }
 
+// Vercel sends short codes; these turn them into names.
+const STATES = Object.fromEntries(('AN:Andaman and Nicobar,AP:Andhra Pradesh,AR:Arunachal Pradesh,AS:Assam,BR:Bihar,CH:Chandigarh,CT:Chhattisgarh,CG:Chhattisgarh,' +
+  'DH:Dadra and Nagar Haveli and Daman and Diu,DL:Delhi,GA:Goa,GJ:Gujarat,HR:Haryana,HP:Himachal Pradesh,JK:Jammu and Kashmir,JH:Jharkhand,KA:Karnataka,KL:Kerala,' +
+  'LA:Ladakh,LD:Lakshadweep,MP:Madhya Pradesh,MH:Maharashtra,MN:Manipur,ML:Meghalaya,MZ:Mizoram,NL:Nagaland,OR:Odisha,OD:Odisha,PY:Puducherry,PB:Punjab,' +
+  'RJ:Rajasthan,SK:Sikkim,TN:Tamil Nadu,TG:Telangana,TS:Telangana,TR:Tripura,UP:Uttar Pradesh,UT:Uttarakhand,UK:Uttarakhand,WB:West Bengal')
+  .split(',').map((pair) => pair.split(':')))
+const countryNames = new Intl.DisplayNames(['en'], { type: 'region' })
+const countryName = (code) => { try { return countryNames.of(code) } catch { return code } }
+function areaName(code) { // "IN-TN" -> Tamil Nadu, "MY-14" -> 14, Malaysia
+  const [country, state] = code.split('-')
+  if (!state) return countryName(country)
+  return country === 'IN' ? STATES[state] || state : `${state}, ${countryName(country)}`
+}
+
+function Locations({ api, days }) {
+  const { data: s, error } = useData(api, `/admin/stats?days=${days}`)
+  if (!s) return <Status error={error} />
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-stone-500">Location known for {num(s.located)} of {num(s.conversations)} conversations. It comes from the internet connection, so the city is approximate.</p>
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <Bars title="Countries" rows={(s.countries || []).map(([code, n]) => [countryName(code), n])} />
+        <Bars title="States" rows={(s.states || []).map(([code, n]) => [areaName(code), n])} />
+        <Bars title="Cities" rows={(s.cities || []).map(([city, area, n]) => [area ? `${city}, ${areaName(area)}` : city, n])} />
+      </div>
+    </div>
+  )
+}
+
 function Sales({ api, open }) {
   const [days, setDays] = useState(30)
   const { data, error } = useData(api, `/admin/sales?days=${days}`)
@@ -424,6 +453,7 @@ function System({ api }) {
 
 const PAGES = [
   ['Overview', BarChart3], ['Conversations', MessagesSquare], ['Product demand', ShoppingBag],
+  ['Locations', MapPin],
   ['Sales', IndianRupee], ['Feedback', ThumbsUp], ['Agent', Bot, true], ['System', Activity, true],
 ]
 
@@ -529,13 +559,14 @@ export default function Admin() {
   const view = {
     Overview: <Overview api={api} days={days} go={go} open={openChat} />,
     'Product demand': <Demand api={api} days={days} />,
+    Locations: <Locations api={api} days={days} />,
     Conversations: <Conversations api={api} selected={chat} open={setChat} />,
     Sales: <Sales api={api} open={openChat} />,
     Feedback: <Feedback api={api} open={openChat} />,
     Agent: <Agent api={api} />,
     System: <System api={api} />,
   }[page]
-  const subtitle = { Overview: 'Performance of your AI shopping agent.', 'Product demand': 'What shoppers ask for and click on.' }[page]
+  const subtitle = { Overview: 'Performance of your AI shopping agent.', 'Product demand': 'What shoppers ask for and click on.', Locations: 'Where shoppers chat from.' }[page]
   const pill = 'flex items-center gap-2 rounded-lg bg-white px-3.5 py-2 text-sm font-medium shadow-sm ring-1 ring-black/[.05]'
 
   return (
@@ -568,7 +599,7 @@ export default function Admin() {
                 <h1 className="text-2xl font-bold tracking-tight">{page}</h1>
                 <p className="text-sm text-stone-500">{subtitle || 'K. Chinnadurai & Co'}</p>
               </div>
-              {(page === 'Overview' || page === 'Product demand') && (
+              {['Overview', 'Product demand', 'Locations'].includes(page) && (
                 <select aria-label="Date range" className={pill} value={days} onChange={(e) => setDays(Number(e.target.value))}>
                   {[7, 30, 90, 365].map((d) => <option key={d} value={d}>Last {d} days</option>)}
                 </select>
