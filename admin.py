@@ -455,4 +455,4 @@ def sales(days: int = 30, role=Depends(user)):
         o["amount"] = o.get("paid") or sum(i["amount"] for i in o["items"])
     return {"orders": len(orders), "revenue": sum(o["amount"] for o in orders),
             "clicks": db().clicks.count_documents({"at": {"$gte": since}}),
-            "bought": bought.most_common(10), "recent": orders[:25]}
+            "bought": bought.most_common(10), "recent": orders[:1000]}
