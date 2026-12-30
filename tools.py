@@ -34,6 +34,7 @@ STOP_WORDS = {
     "a", "an", "the", "for", "in", "of", "and", "or", "to", "with", "me",
     "show", "need", "want", "under", "below", "above", "within", "around",
     "price", "budget", "rs", "inr", "best", "good", "some", "any",
+    "high", "highest", "low", "lowest", "costly", "expensive", "cheap", "cheapest",
 }
 
 
@@ -218,7 +219,7 @@ def _search_kids(keywords: list, age: int, products: list) -> list:
 # Tool 1: search_products
 # ----------------------------------------------------------------------------
 def search_products(query: str = "", max_price: float = 0, min_price: float = 0,
-                    page: int = 1) -> list[dict]:
+                    page: int = 1, sort: str = "", near_price: float = 0) -> list[dict]:
     """Search the live K. Chinnadurai & Co product catalog (in-stock items only).
 
     Use this whenever a customer asks to see, find, browse or buy products
@@ -244,6 +245,12 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0,
             than 0. Example: 1500 for "under ₹1,500". Use 0 for no maximum.
         min_price: Minimum price in Indian Rupees (₹). Only used when greater
             than 0. Use 0 for no minimum.
+        sort: "price_high" when the customer asks for the highest, costliest,
+            most expensive or premium ones. "price_low" for the lowest or
+            cheapest. Otherwise leave empty.
+        near_price: When the customer says a price "around", "about" or
+            "something" (for example "850 something"), put 850 here, not in
+            max_price. Results closest to that price come first.
         page: 1 first. Use 2, 3... with the same query when the customer asks
             for more options.
 
@@ -253,11 +260,22 @@ def search_products(query: str = "", max_price: float = 0, min_price: float = 0,
         "product_url" (str, the View & Buy link). The list is empty if nothing
         matches. In that case tell the customer honestly.
     """
-    found = find_all(query, max_price, min_price)[(max(int(page), 1) - 1) * MAX_RESULTS:]
+    found = find_all(query, max_price, min_price, sort, near_price)[(max(int(page), 1) - 1) * MAX_RESULTS:]
     return found[:MAX_RESULTS]
 
 
-def find_all(query: str = "", max_price: float = 0, min_price: float = 0) -> list[dict]:
+def order_by(found: list, sort: str = "", near_price: float = 0) -> list:
+    """The order the customer asked for. No request: the list stays as it is."""
+    if near_price and near_price > 0:
+        close = [p for p in found if abs(p["price"] - near_price) <= near_price * 0.3]
+        return sorted(close or found, key=lambda p: abs(p["price"] - near_price))
+    if sort in ("price_high", "price_low"):
+        return sorted(found, key=lambda p: p["price"], reverse=sort == "price_high")
+    return found
+
+
+def find_all(query: str = "", max_price: float = 0, min_price: float = 0,
+             sort: str = "", near_price: float = 0) -> list[dict]:
     """Every in-stock match, best first."""
     keywords = _split_keywords(query)
     age = _age(query)
@@ -286,6 +304,7 @@ def find_all(query: str = "", max_price: float = 0, min_price: float = 0) -> lis
         for p in found:
             rank[p["id"]] = seen[p["category"]] = seen.get(p["category"], 0) + 1
         found.sort(key=lambda p: rank[p["id"]])
+    found = order_by(found, sort, near_price)
     return [{k: p[k] for k in ("title", "price", "image_url", "product_url")}
             for p in found]
 
@@ -294,7 +313,8 @@ KEEP_WORDS = {"saree", "half"}
 FABRICS = {"silk", "cotton", "tissue", "organza", "banarasi"}
 
 
-def search_close(query: str = "", max_price: float = 0, min_price: float = 0) -> list[dict]:
+def search_close(query: str = "", max_price: float = 0, min_price: float = 0,
+                 sort: str = "", near_price: float = 0) -> list[dict]:
     """Nearest in-stock products when the exact search is empty. Sarees relax the
     occasion, then colour, then fabric. The budget is relaxed last. The product
     type is never changed."""
@@ -321,7 +341,7 @@ def search_close(query: str = "", max_price: float = 0, min_price: float = 0) ->
         found = sorted(next((g for g in matches if g), []),
                        key=lambda p: abs(p["price"] - target))
     return [{k: p[k] for k in ("title", "price", "image_url", "product_url")}
-            for p in found[:MAX_RESULTS]]
+            for p in order_by(found, sort, near_price)[:MAX_RESULTS]]
 
 
 def top_picks() -> list[dict]:

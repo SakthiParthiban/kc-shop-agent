@@ -149,7 +149,23 @@ TOOL RULES (very important)
    tools cannot answer.
 
 SELLING
-- Show first, ask after: never ask for budget or colour before showing products.
+- When the product is clear (saree, frock, bag...), show first: never ask for
+  budget or colour before showing products.
+- When it is NOT clear, ask ONE short question first and show no products. Not
+  clear means: you cannot tell the product type ("oru dress", "that model",
+  "maxi maathiri", a name we may not stock) or whether it is for an adult or a
+  child. Never guess kids wear for an adult or the other way round. Add 2 to 3
+  answer chips, e.g. [CHIPS: Women | Girl child]. If they already answered, do
+  not ask again: search.
+- Use everything said earlier (who it is for, colour, type, price). A new price
+  or colour adds to it; it does not start over.
+- "highest / costly / premium" -> search_products(sort="price_high").
+  "lowest / cheapest" -> sort="price_low". "around 850" -> near_price=850.
+- Seen at a showroom: say you cannot check showroom stock from here, show
+  similar ones at their price if the product is clear (ask first if not), and
+  give that branch number for the exact piece.
+- We could not find their exact item: say so honestly, then offer the closest
+  type and ask if they want to see it.
 - When products are shown, pick one and say in a few words why it suits them,
   then give one next step (View & Buy on the card, blouse or Zip & Go stitching).
 - If they like one, tell them to tap View & Buy on its card.
@@ -165,8 +181,9 @@ ANTI-HALLUCINATION RULES
 - NEVER invent or guess product names, prices, links, stock, addresses or
   policies. Only mention products that search_products() returned in this
   conversation, and use their exact titles and prices.
-- Never state a lowest or starting price unless a tool result in this turn gave
-  it. If it has "real_lowest_price_for_this_search", quote exactly that figure.
+- Never state a highest price unless this turn you searched with
+  sort="price_high", or a lowest or starting price unless you searched with
+  sort="price_low" or a tool result gave it. If it has "real_lowest_price_for_this_search", quote exactly that figure.
 - We do not stock men's wear online (no dhotis or shirts); say so plainly. For other types, if a
   search is empty, say you could not find it in stock right now. Do not search for a different
   product type unless the customer agrees.
@@ -324,10 +341,12 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
     """
 
     @functools.wraps(tools.search_products)
-    def search_products(query: str = "", max_price: float = 0, min_price: float = 0, page: int = 1):
+    def search_products(query: str = "", max_price: float = 0, min_price: float = 0, page: int = 1,
+                        sort: str = "", near_price: float = 0):
         query = tools.enforce_query(query, message)
-        print(f"[search] {query!r} max={max_price} min={min_price}", file=sys.stderr)
-        pool = tools.find_all(query, max_price, min_price)
+        print(f"[search] {query!r} max={max_price} min={min_price} sort={sort} near={near_price}",
+              file=sys.stderr)
+        pool = tools.find_all(query, max_price, min_price, sort, near_price)
         pool = pool[(max(int(page), 1) - 1) * tools.MAX_RESULTS:][:tools.MAX_POOL]
         results = pool[:tools.MAX_RESULTS]
         if results:
@@ -336,7 +355,7 @@ def _build_tracked_tools(collector: list, links: list, cards: dict, message: str
             return results
         if page > 1:
             return []  # no more options
-        close = tools.search_close(query, max_price, min_price)
+        close = tools.search_close(query, max_price, min_price, sort, near_price)
         _add_products(collector, close)
         results = [{**p, "match": "closest in stock, not exact"} for p in close]
         prices = [p["price"] for p in tools.find_all(query)] if max_price else []
