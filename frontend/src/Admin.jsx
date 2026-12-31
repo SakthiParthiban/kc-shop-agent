@@ -554,7 +554,7 @@ export default function Admin() {
     throw e
   }), [token])
 
-  const go = (name) => { setPage(name); setChat(null); setMenu(false); window.scrollTo(0, 0) }
+  const go = (name) => { setPage(name); setChat(null); setMenu(false); window.scrollTo(0, 0); document.querySelector('main')?.scrollTo(0, 0) }
   const openChat = (id) => { go('Conversations'); setChat(id) }
   const view = {
     Overview: <Overview api={api} days={days} go={go} open={openChat} />,
@@ -572,7 +572,7 @@ export default function Admin() {
   return (
     <div className="min-h-screen text-stone-900 antialiased" style={{ fontFamily: "Inter, -apple-system, 'Segoe UI', 'Noto Sans Tamil', sans-serif" }}>
       {!auth ? <Login onLogin={login} /> : (
-        <div className="min-h-screen bg-[#17131a] md:flex md:p-2">
+        <div className="min-h-screen bg-[#17131a] md:flex md:h-screen md:overflow-hidden md:p-2">
           <nav className="sticky top-0 z-20 flex max-h-screen flex-col gap-1 overflow-y-auto bg-[#17131a] p-3 md:top-2 md:h-[calc(100vh-1rem)] md:w-48 md:shrink-0">
             <div className="flex shrink-0 items-center gap-2.5 p-1 md:pb-6">
               <img src="/logo.ico" alt="K. Chinnadurai & Co" className="h-8 w-8 rounded-lg bg-white object-contain" />
@@ -593,7 +593,7 @@ export default function Admin() {
               <Live api={api} />
             </div>
           </nav>
-          <main className="min-h-[calc(100vh-1rem)] w-full min-w-0 rounded-t-3xl bg-gradient-to-bl from-[#FBE3EF] via-[#F6F5F7] to-[#F6F5F7] p-4 md:rounded-3xl md:p-5">
+          <main className="min-h-[calc(100vh-1rem)] w-full min-w-0 rounded-t-3xl bg-gradient-to-bl from-[#FBE3EF] via-[#F6F5F7] to-[#F6F5F7] p-4 md:overflow-y-auto md:rounded-3xl md:p-5">
             <header className="mb-5 flex flex-wrap items-center gap-2">
               <div className="mr-auto w-full sm:w-auto">
                 <h1 className="text-2xl font-bold tracking-tight">{page}</h1>
