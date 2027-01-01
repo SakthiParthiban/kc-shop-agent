@@ -101,14 +101,14 @@ def log_chat(path, req, res, status, ms, location=None):
         db().system_logs.insert_one({"at": now(), "path": path, "status": status, "session_id": sid})
 
 
-def log_order_check(sid, number, lang, result):
+def log_order_check(sid, number, last4, lang, result):
     """One order form submit, added to an existing chat. Never breaks the lookup."""
     if not sid or sid.startswith("admin-test"):
         return
     replies = {"ok": "Order found. The customer saw these details.",
-               "not_found": "No match: wrong order number.",
+               "not_found": "No match: wrong order number or phone digits.",
                "unavailable": "Order check did not work (Shopify error or token missing)."}
-    turn = {"at": now(), "user": f"Order form: order {number}",
+    turn = {"at": now(), "user": f"Order form: order {number}, phone ending {last4}",
             "reply": replies.get(result["status"], result["status"]), "products": [],
             "failed": result["status"] == "unavailable", "ms": 0, "lang": str(lang or "en")[:10],
             "order_check": result}
@@ -289,7 +289,7 @@ def stats(days: int = 30, role=Depends(user)):
         messages = [m for m in c["messages"] if m["at"] >= since]
         chats += 1
         turns += len(messages)
-        daily_chats.update({m["at"].astimezone(IST).strftime("%m-%d") for m in messages})
+        daily_chats.update({m["at"].astimezone(IST).strftime("%Y-%m-%d") for m in messages})
         langs[c.get("lang", "en")] += 1
         place = c.get("location")
         if place:  # codes like IN and IN-TN; the admin page turns them into names
@@ -301,7 +301,7 @@ def stats(days: int = 30, role=Depends(user)):
             if country:
                 countries[country] += 1
         for m in messages:
-            daily[m["at"].astimezone(IST).strftime("%m-%d")] += 1
+            daily[m["at"].astimezone(IST).strftime("%Y-%m-%d")] += 1
             failed += m["failed"]
             categories.update(m.get("categories", []))
             if m.get("budget"):
@@ -322,7 +322,9 @@ def stats(days: int = 30, role=Depends(user)):
         "whatsapp": len(db().wa_clicks.distinct("ref", {"at": {"$gte": since}})),
         "photos": photos, "categories": categories.most_common(10), "budgets": budgets.most_common(),
         "photo_top": photo_top.most_common(10), "clicked": clicked,
-        "daily": sorted(daily.items()), "daily_chats": sorted(daily_chats.items()),
+        # sorted with the year, so January comes after December; the chart gets month-day
+        "daily": [(d[5:], n) for d, n in sorted(daily.items())],
+        "daily_chats": [(d[5:], n) for d, n in sorted(daily_chats.items())],
         "languages": langs.most_common(), "top": top.most_common(10),
         "cities": [[city, area, n] for (city, area), n in cities.most_common(20)],
         "states": states.most_common(20), "countries": countries.most_common(20),
