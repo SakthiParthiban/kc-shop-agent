@@ -101,14 +101,14 @@ def log_chat(path, req, res, status, ms, location=None):
         db().system_logs.insert_one({"at": now(), "path": path, "status": status, "session_id": sid})
 
 
-def log_order_check(sid, number, last4, lang, result):
+def log_order_check(sid, number, lang, result):
     """One order form submit, added to an existing chat. Never breaks the lookup."""
     if not sid or sid.startswith("admin-test"):
         return
     replies = {"ok": "Order found. The customer saw these details.",
-               "not_found": "No match: wrong order number or phone digits.",
+               "not_found": "No match: wrong order number.",
                "unavailable": "Order check did not work (Shopify error or token missing)."}
-    turn = {"at": now(), "user": f"Order form: order {number}, phone ending {last4}",
+    turn = {"at": now(), "user": f"Order form: order {number}",
             "reply": replies.get(result["status"], result["status"]), "products": [],
             "failed": result["status"] == "unavailable", "ms": 0, "lang": str(lang or "en")[:10],
             "order_check": result}
